@@ -78,21 +78,21 @@ final class Scene extends View {
         text(c,info[2]+(layer==0?"":"  ·  暖近冷远"),195,height-17,12,muted,true);
     }
     void arrow(Canvas c,Target a){
-        float x=195+height*SpaceView.F*a.x/SpaceView.depth(0,a.z);
-        float y=height*SpaceView.screenY(0,a.z);
+        float x=195+height*space.zoom*a.x/SpaceView.depth(0,a.z);
+        float y=height*space.screenY(0,a.z);
         int color=a.confidence>=.55f?blue:muted;
         c.save(); c.translate(x,y);c.rotate((float)Math.toDegrees(a.yaw));
         poly(c,color,0,-31,7,-18,2,-20,2,0,-2,0,-2,-20,-7,-18);
         c.restore();
     }
-    String status="";
+    String status="",lens="";
     List<Target> targets=new ArrayList<>();
     Bitmap input;
     float height;
     final SpaceView space;
     boolean oriented;
     Scene(Context c,SpaceView view){super(c);space=view;}
-    void message(String s){since=0;frames=shown=0;lastShown=null;status=s;targets.clear();space.show(targets);input=second=null;labelsHit.clear();invalidate();}
+    void message(String s){lens="";since=0;frames=shown=0;lastShown=null;status=s;targets.clear();space.show(targets);input=second=null;labelsHit.clear();invalidate();}
     void update(List<Target> list,Bitmap image,long ms,float tilt,int cm,boolean heading){
         oriented=heading;
         targets=new ArrayList<>(list);
@@ -104,6 +104,7 @@ final class Scene extends View {
         invalidate();
     }
     void sample(){
+        space.zoom=SpaceView.F;
         float[][] items={{62,-.7f,5},{0,1.05f,3.8f},{66,-.65f,2.7f},{61,.58f,1.65f}};
         targets.clear();
         for(float[] row:items){
@@ -141,8 +142,8 @@ final class Scene extends View {
             Target t=targets.get(i);
             if(t.z<=.05f)continue;
             float h=SpaceView.modelHeight(t.id);
-            float x=195+height*SpaceView.F*t.x/SpaceView.depth(h,t.z);
-            float y=height*SpaceView.screenY(h,t.z)-13;
+            float x=195+height*space.zoom*t.x/SpaceView.depth(h,t.z);
+            float y=height*space.screenY(h,t.z)-13;
             if(x<0||x>390||y<90)continue;
             String label=Target.names[t.id]+(demo?"":" #"+t.trackId)+String.format(Locale.US,"  ≈%.1fm",t.z);
             p.setTextSize(12);
@@ -173,7 +174,7 @@ final class Scene extends View {
         if(!raw){
             labels(c);
             if(oriented && !demo)radar(c);
-            float y=height*SpaceView.screenY(0,0);
+            float y=height*space.screenY(0,0);
             p.setColor(0x241976ec);c.drawCircle(195,y,28,p);
             poly(c,Color.WHITE,195,y-24,215,y+18,195,y+11,175,y+18);
             poly(c,blue,195,y-18,210,y+14,195,y+8,180,y+14);
@@ -192,7 +193,8 @@ final class Scene extends View {
         }
         p.setFakeBoldText(true);
         text(c,"WorldSR",22,42,26,ink,false);p.setFakeBoldText(false);
-        text(c,demo?"演示场景":raw?"相机识别":oriented?"第三人称 · 转向记忆":"第三人称 · 短时跟踪",23,66,13,muted,false);
+        String view=raw?"相机识别":oriented?"第三人称 · 转向记忆":"第三人称 · 短时跟踪";
+        text(c,demo?"演示场景":view+(lens.isEmpty()?"":"  /  "+lens),23,66,13,muted,false);
         p.setColor(demo?0xffff9e30:blue);c.drawCircle(290,36,4,p);
         int live=0;
         for(Target t:targets)if(t.opacity==1)live++;

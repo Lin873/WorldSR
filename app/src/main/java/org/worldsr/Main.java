@@ -8,6 +8,8 @@ import android.hardware.SensorEventListener;
 import android.os.*;
 import android.media.*;
 import android.hardware.camera2.*;
+import android.hardware.camera2.params.OutputConfiguration;
+import android.hardware.camera2.params.SessionConfiguration;
 import android.graphics.*;
 import android.util.*;
 import android.view.*;
@@ -35,6 +37,7 @@ public class Main extends Activity {
     boolean resumed,asked;
     Button mode,demo,multi,arrows,height,policy;
     boolean limited=true;
+    boolean preferWide,skipWide;
     boolean high;
     int layer;
     void layer(int index){
@@ -84,6 +87,7 @@ public class Main extends Activity {
             view.setPadding(0,insets.getSystemWindowInsetTop(),0,insets.getSystemWindowInsetBottom());
             return insets;
         });
+        preferWide=getPreferences(MODE_PRIVATE).getBoolean("wideSingle",true);
         lensCm=getPreferences(MODE_PRIVATE).getInt("lensCm",130);
         space=new SpaceView(this);
         scene=new Scene(this,space);
@@ -122,6 +126,12 @@ public class Main extends Activity {
                 .setTitle("后摄标定 · 双摄实验")
                 .setMessage(CameraInfo.describe(getSystemService(CameraManager.class)))
                 .setNegativeButton("关闭",null)
+                .setNeutralButton(preferWide?"单摄用默认":"单摄用超广角",(d,i)->{
+                    preferWide=!preferWide;
+                    skipWide=false;
+                    getPreferences(MODE_PRIVATE).edit().putBoolean("wideSingle",preferWide).apply();
+                    if(scene.demo)demo.performClick();else switchMode(false);
+                })
                 .setPositiveButton("试双摄 2 + 4",(d,i)->{
                     if(scene.demo){scene.demo=false;demo.setText("演示");}
                     high=false;switchMode(true);
@@ -130,7 +140,7 @@ public class Main extends Activity {
         policy=button(controls,"重试",v->{
             if(dualMode){limited=!limited;switchMode(true);return;}
             if(scene.demo){demo.performClick();return;}
-            asked=false;switchMode(false);
+            skipWide=false;asked=false;switchMode(false);
         });
         root.addView(controls);
         setContentView(root);
@@ -190,6 +200,13 @@ public class Main extends Activity {
         CameraDevice camera;
         int angle;
         float focal=.72f;
+        final boolean tryWide=preferWide&&!skipWide;
+        SingleCamera lens;
+        void checkStream(){
+            if(closed)return;
+            if(last==0 || SystemClock.elapsedRealtime()-last>3000)fail("超广角未持续出帧");
+            else handler.postDelayed(this::checkStream,1500);
+        }
         final Tracker tracker=new Tracker();
         final SensorManager sensors=getSystemService(SensorManager.class);
         volatile float yaw=Float.NaN;
@@ -231,24 +248,16 @@ public class Main extends Activity {
                 if(heading==null)heading=sensors.getDefaultSensor(Sensor.TYPE_ROTATION_VECTOR);
                 if(heading!=null)sensors.registerListener(gravity,heading,SensorManager.SENSOR_DELAY_GAME);
                 CameraManager manager=getSystemService(CameraManager.class);
-                for(String key:manager.getCameraIdList()){
-                    CameraCharacteristics info=manager.getCameraCharacteristics(key);
-                    if(info.get(CameraCharacteristics.LENS_FACING)!=CameraCharacteristics.LENS_FACING_BACK)continue;
-                    angle=info.get(CameraCharacteristics.SENSOR_ORIENTATION);
-                    float[] lenses=info.get(CameraCharacteristics.LENS_INFO_AVAILABLE_FOCAL_LENGTHS);
-                    SizeF physical=info.get(CameraCharacteristics.SENSOR_INFO_PHYSICAL_SIZE);
-                    if(physical!=null && lenses!=null && lenses.length>0 && physical.getWidth()>0)
-                        focal=Math.max(.35f,Math.min(1.6f,lenses[0]/physical.getWidth()));
-                    Size[] sizes=info.get(CameraCharacteristics.SCALER_STREAM_CONFIGURATION_MAP).getOutputSizes(ImageFormat.YUV_420_888);
-                    if(sizes==null||sizes.length==0)continue;
-                    Size size=Collections.min(Arrays.asList(sizes),Comparator.comparingInt(
-                            s->Math.abs(s.getWidth()-640)+Math.abs(s.getHeight()-480)));
-                    reader=ImageReader.newInstance(size.getWidth(),size.getHeight(),ImageFormat.YUV_420_888,3);
-                    reader.setOnImageAvailableListener(this::frame,handler);
-                    if(!closed)manager.openCamera(key,this,handler);
-                    return;
+                lens=SingleCamera.select(manager,tryWide);
+                if(lens==null){fail("未找到后置相机");return;}
+                angle=lens.angle;
+                focal=lens.focal;
+                reader=ImageReader.newInstance(lens.size.getWidth(),lens.size.getHeight(),ImageFormat.YUV_420_888,3);
+                reader.setOnImageAvailableListener(this::frame,handler);
+                if(!closed){
+                    manager.openCamera(lens.logical,this,handler);
+                    if(lens.physical!=null)handler.postDelayed(this::checkStream,5000);
                 }
-                fail("未找到后置相机");
             }catch(Exception|LinkageError e){fail("启动失败 "+e.getClass().getSimpleName());}
         }
         void frame(ImageReader source){
@@ -269,8 +278,11 @@ public class Main extends Activity {
                 }
                 long cost=SystemClock.elapsedRealtime()-now;
                 Bitmap bitmap=raw?Bitmap.createBitmap(detector.pixels,320,320,Bitmap.Config.ARGB_8888):null;
-                runOnUiThread(()->{if(run==this && raw==scene.raw)
-                    scene.update(raw?boxes:targets,bitmap,cost,tilt,cm,Float.isFinite(heading));});
+                runOnUiThread(()->{if(run==this && raw==scene.raw){
+                    scene.lens=lens.physical==null?"默认后摄":"超广角 ID "+lens.physical;
+                    space.zoom=lens.physical==null?SpaceView.F:.56f;
+                    scene.update(raw?boxes:targets,bitmap,cost,tilt,cm,Float.isFinite(heading));
+                }});
             }catch(Exception e){Log.e("WorldSR","Inference",e);fail("推理失败 "+e.getClass().getSimpleName());}
         }
         @Override public void onOpened(CameraDevice device){
@@ -281,14 +293,22 @@ public class Main extends Activity {
                 Surface surface=reader.getSurface();
                 CaptureRequest.Builder builder=device.createCaptureRequest(CameraDevice.TEMPLATE_PREVIEW);
                 builder.addTarget(surface);
-                device.createCaptureSession(Collections.singletonList(surface),new CameraCaptureSession.StateCallback(){
+                CameraCaptureSession.StateCallback callback=new CameraCaptureSession.StateCallback(){
                     public void onConfigured(CameraCaptureSession session){
                         if(closed){session.close();return;}
                         try{session.setRepeatingRequest(builder.build(),null,handler);}
                         catch(Exception e){fail("无法获取相机画面");}
                     }
                     public void onConfigureFailed(CameraCaptureSession session){fail("相机配置失败");}
-                },handler);
+                };
+                if(lens.physical==null){
+                    device.createCaptureSession(Collections.singletonList(surface),callback,handler);
+                }else{
+                    OutputConfiguration output=new OutputConfiguration(surface);
+                    output.setPhysicalCameraId(lens.physical);
+                    device.createCaptureSession(new SessionConfiguration(SessionConfiguration.SESSION_REGULAR,
+                            Collections.singletonList(output),task->handler.post(task),callback));
+                }
             }catch(Exception e){fail("相机会话失败");}
         }
         public void onDisconnected(CameraDevice d){d.close();fail("相机已断开");}
@@ -304,6 +324,10 @@ public class Main extends Activity {
                     high=false;
                     switchMode(hd);
                     Toast.makeText(Main.this,text+(hd?"，退回流畅档":"，正在恢复单摄"),Toast.LENGTH_LONG).show();
+                }else if(tryWide && (lens==null||lens.physical!=null)){
+                    skipWide=true;
+                    switchMode(false);
+                    Toast.makeText(Main.this,text+"，尝试默认后摄",Toast.LENGTH_LONG).show();
                 }else{stop();scene.message(text+" · 请重试");}
             });
         }

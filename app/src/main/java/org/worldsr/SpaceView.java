@@ -12,8 +12,10 @@ import javax.microedition.khronos.opengles.GL10;
 final class SpaceView extends GLSurfaceView implements GLSurfaceView.Renderer {
     static final float C=.87462f,S=.48481f,F=.77f;
     static float depth(float y,float z){return (3.4f+z)*C+(3.6f-y)*S;}
-    static float screenY(float y,float z){
-        return .5f+F*((3.6f-y)*C-(3.4f+z)*S)/depth(y,z);
+    volatile float zoom=F;
+    private float frameZoom;
+    float screenY(float y,float z){
+        return .5f+zoom*((3.6f-y)*C-(3.4f+z)*S)/depth(y,z);
     }
     static float modelHeight(int id){
         switch(id){
@@ -77,7 +79,7 @@ final class SpaceView extends GLSurfaceView implements GLSurfaceView.Renderer {
         z=z*cosine-x*sine;
         x=rx;
         float d=depth(y,z+oz);
-        data.put(2*F*aspect*(x+ox)).put(2*F*((3.4f+z+oz)*S-(3.6f-y)*C)).put(d);
+        data.put(2*frameZoom*aspect*(x+ox)).put(2*frameZoom*((3.4f+z+oz)*S-(3.6f-y)*C)).put(d);
         data.put(.963f+(shade*(color>>16)/255-.963f)*fade);
         data.put(.973f+(shade*((color>>8)&255)/255-.973f)*fade);
         data.put(.985f+(shade*(color&255)/255-.985f)*fade);
@@ -167,6 +169,7 @@ final class SpaceView extends GLSurfaceView implements GLSurfaceView.Renderer {
         }
     }
     public void onDrawFrame(GL10 unused){
+        frameZoom=zoom;
         glClear(GL_COLOR_BUFFER_BIT|GL_DEPTH_BUFFER_BIT);
         glUseProgram(program);
         glEnableVertexAttribArray(pos);

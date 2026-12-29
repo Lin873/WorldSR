@@ -1,10 +1,18 @@
-# WorldSR 0.5.1
+# WorldSR 0.5.2
 
 面向 Android 手机的第三人称场景感知实验。Apache-2.0 开源。灰白网格上的蓝色箭头代表持机者，前方显示后摄当前视野中的物体。仅申请相机权限，不保存或上传画面。
 
-**[下载 WorldSR-v0.5.1.apk](https://raw.githubusercontent.com/Lin873/WorldSR/downloads/WorldSR-v0.5.1.apk)** · [SHA-256](https://raw.githubusercontent.com/Lin873/WorldSR/downloads/WorldSR-v0.5.1.apk.sha256)
+**[下载 WorldSR-v0.5.2.apk](https://raw.githubusercontent.com/Lin873/WorldSR/downloads/WorldSR-v0.5.2.apk)** · [SHA-256](https://raw.githubusercontent.com/Lin873/WorldSR/downloads/WorldSR-v0.5.2.apk.sha256)
 
-与 v0.5.0 使用相同测试签名，可覆盖安装。针对 X100 双路预览约一秒的延迟，新增两种可对比的采集策略。真机降幅待验证。
+与 v0.5.1 同签名，支持覆盖安装。单摄 SR 与识别框默认优先超广角，双摄实验保持原有镜头组合和低延迟模式。
+
+- X100 优先请求逻辑后摄 0 下的物理 ID 4（2.32 mm），仅配置一路图像输出。其他设备按相对传感器尺寸估计视野。没有可用超广角或单路请求失败时尝试默认后摄。
+- 顶部显示镜头配置。点「识别框」检查实际取景范围。点「多摄」→「单摄用默认」切回系统默认镜头，选择「单摄用超广角」恢复。偏好保存在本机。自动回退后可点「重试」重新尝试。
+- 根据相机焦距、传感器尺寸及输出裁切调整估距，拓宽超广角下的三维投影视野。边缘畸变仍可能影响估距，远处小物体可能更难识别。
+
+已完成镜头选择、投影和原有算法的模拟回归测试。单独使用 ID 4 的兼容性和视野须由真机确认。
+
+### 双摄采集策略
 
 - 默认「低延迟」最多同时提交两条未完成的双摄请求。收到完整结果后补发，可能牺牲帧率。配置完成后若请求失败或断流，尝试自动回到连续采集。
 - 两路采集与预览转换分线程运行，每路只保留最新待处理帧。复制像素后立即归还图像缓冲区，界面刷新时也只取最新画面。
@@ -48,7 +56,7 @@ v0.2.0 针对首版的抖动、漏检闪烁、俯仰不自然和估距偏差进�
 建议在平地上距椅子约 2.5 米处保持镜头高度不变，先静止，再慢慢俯拍并回正。让椅脚完整入镜，观察编号、图标和前向距离。短暂遮挡时图标应变淡，较长遮挡后移除。「识别框」保留原始检测结果，便于和三维视图对照。
 
 1. 在系统的「关于手机」中查看 Android 版本。安装条件是 Android 10（API 29）及以上、ARM64 和后摄。系统品牌版本号与 Android API 级别不同。无需 Google Play 服务或 ARCore。
-2. 打开 WorldSR-v0.5.1.apk，按系统提示安装。仅对可信的安装来源授权。测试包使用临时签名，后续如签名变化需卸载旧版后安装。
+2. 打开 WorldSR-v0.5.2.apk，按系统提示安装。仅对可信的安装来源授权。测试包使用临时签名，后续如签名变化需卸载旧版后安装。
 3. 竖持手机并允许相机权限。对准光线充足的椅子或站立的人，尽量让目标完整入镜。画面底部的 ms 包括图像转换、推理和目标平滑。
 4. 点击「识别框」核对后摄方向、类别、置信度。点击「三维视图」查看对应位置。目标从画面左侧移动到右侧时，图标也应向右移动。靠近目标时估算距离通常减小。
 5. 点击「演示」会关闭后摄并显示固定示例。点击「返回实拍」恢复相机。若权限被永久拒绝，在系统应用设置中允许相机，再点击「重试」。
@@ -56,7 +64,7 @@ v0.2.0 针对首版的抖动、漏检闪烁、俯仰不自然和估距偏差进�
 
 ## 技术取舍
 
-- Java + Camera2，后置首个可用相机输出接近 640×480 的 YUV 画面。按传感器朝向旋转，等比填充到 320×320。单线程调度，最多约 12.5 次检测/秒，取最新帧。
+- Java + Camera2，单摄优先超广角，输出接近 640×480 的 YUV 画面。按传感器朝向旋转，等比填充到 320×320。单线程调度，最多约 12.5 次检测/秒，取最新帧。
 - TensorFlow Lite 2.14.0 CPU，EfficientDet Lite0 量化模型，COCO 80 个有效类别。原始识别框阈值 0.42。模型有 90 个类别槽位，跳过空标签。
 - Tracker 按同类目标的方向、俯仰修正后的垂直角和框高配对。新目标置信度至少 42%，低于 72% 需再匹配一次，已有目标可用 30% 以上的检测续跟。按时间平滑方向与深度，普通漏检淡出最多 650 ms。家具等静态候选匹配至少三帧，且手机明显转开时，最长保留 6 秒。编号只在当前相机会话内有效。快速转向或同类目标交叉时仍可能串号或残影。
 - Target 用重力传感器（缺失时用加速度计）修正竖屏后摄俯仰角。对人、椅子等常见落地目标，融合假定物高与平地交点估距。显示的是相对镜头的前向水平距离，范围 0.35–9 米。坡面、急动、裁切、镜头高度不准或物体未落地都会影响结果。
@@ -72,9 +80,10 @@ Android Studio 打开根目录，安装 JDK 17、Android SDK 35 和 Build Tools 
 ```sh
 ./gradlew :app:assembleDebug
 adb install -r app/build/outputs/apk/debug/app-debug.apk
-javac -encoding UTF-8 -d build/check app/src/main/java/org/worldsr/Target.java app/src/main/java/org/worldsr/Tracker.java app/src/main/java/org/worldsr/FrameStats.java app/src/main/java/org/worldsr/Latest.java tests/ProjectionTest.java tests/LatestTest.java
+javac -encoding UTF-8 -d build/check app/src/main/java/org/worldsr/Target.java app/src/main/java/org/worldsr/Tracker.java app/src/main/java/org/worldsr/FrameStats.java app/src/main/java/org/worldsr/Latest.java app/src/main/java/org/worldsr/LensChoice.java tests/LensChoiceTest.java tests/ProjectionTest.java tests/LatestTest.java
 java -ea -cp build/check org.worldsr.ProjectionTest
 java -ea -cp build/check org.worldsr.LatestTest
+java -ea -cp build/check org.worldsr.LensChoiceTest
 ```
 
 Windows 使用 gradlew.bat。调试签名与随附 APK 不同。此处交付的 APK 使用 ECJ 3.38、Android SDK 35 的 aapt2、D8、zipalign 和 apksigner 从相同源码直接构建。Gradle 工程未端到端构建验证。
