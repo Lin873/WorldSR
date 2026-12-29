@@ -7,25 +7,42 @@ final class Tracker {
     static final long HOLD=650;
     private final List<Track> tracks=new ArrayList<>();
     private int next=1;
+    private boolean oriented;
+    static float wrap(double angle){
+        return (float)Math.atan2(Math.sin(angle),Math.cos(angle));
+    }
+    static boolean furniture(int id){
+        return id==61||id==62||id==63||id==64||id==66||id==69||id==71||id==81;
+    }
     private static class Track {
         Target last;
         long seen;
-        boolean confirmed,used;
-        float direction,depth;
-        Track(Target a,long now,int number){
+        boolean confirmed,used,turnedAway;
+        float direction,depth,heading;
+        int hits=1;
+        Track(Target a,long now,int number,float yaw){
+            heading=yaw;
             a.trackId=number;
             last=a; seen=now;
             direction=a.bearing; depth=a.z;
             confirmed=a.score>=.72f;
         }
-        double cost(Target a){
+        double cost(Target a,float yaw,long now){
             if(used||a.id!=last.id)return Double.POSITIVE_INFINITY;
-            double lateral=Math.abs(a.bearing-last.bearing);
+            double lateral=Math.abs(wrap(yaw+Math.atan(a.bearing)-heading-Math.atan(last.bearing)));
+            if(now-seen>HOLD && (lateral>.14 || Math.abs(a.z-depth)>.48*depth))return Double.POSITIVE_INFINITY;
             double vertical=Math.abs(a.elevation-last.elevation);
             double size=Math.abs(Math.log(Math.max(.01,a.b-a.t)/Math.max(.01,last.b-last.t)));
             return Math.hypot(lateral,vertical*.75)+.05*size;
         }
-        void accept(Target a,long now){
+        void accept(Target a,long now,float yaw){
+            float turned=wrap(heading+Math.atan(direction)-yaw);
+            float predicted=(float)Math.tan(turned);
+            depth*=Math.max(.7f,Math.min(1.4f,Math.sqrt((1+direction*direction)/(1+predicted*predicted))));
+            direction=predicted;
+            heading=yaw;
+            turnedAway=false;
+            hits++;
             float dt=Math.min(180,Math.max(1,now-seen));
             float delta=a.bearing-direction;
             float relative=(a.z-depth)/depth;
@@ -43,8 +60,27 @@ final class Tracker {
         }
     }
     List<Target> update(List<Target> detections,long now){
-        tracks.removeIf(q->now-q.seen>(q.confirmed?HOLD:300));
-        for(Track q:tracks)q.used=false;
+        return update(detections,now,Float.NaN);
+    }
+    private long lifetime(Track q){
+        if(!q.confirmed)return 300;
+        return oriented && furniture(q.last.id) && q.hits>=3 && q.turnedAway?6000:HOLD;
+    }
+    List<Target> update(List<Target> detections,long now,float rotation){
+        if(oriented!=Float.isFinite(rotation)){
+            tracks.clear();
+            oriented=Float.isFinite(rotation);
+        }
+        float yaw=oriented?rotation:0;
+        for(Track q:tracks){
+            q.used=false;
+            // Extend only when the phone actually turns away. A missed detection
+            // in the middle of the image must not linger for six seconds.
+            float offset=wrap(q.heading+Math.atan(q.last.bearing)-yaw);
+            if(now-q.seen<HOLD && Math.abs(offset)>.32 &&
+                    Math.abs(wrap(q.heading-yaw))>.09)q.turnedAway=true;
+        }
+        tracks.removeIf(q->now-q.seen>=lifetime(q));
         List<Target> pending=new ArrayList<>(detections);
         pending.removeIf(a->a.score<KEEP);
         // Globally nearest available pair first. One observation per track.
@@ -53,19 +89,24 @@ final class Tracker {
             Track match=null;
             Target candidate=null;
             for(Target a:pending)for(Track q:tracks){
-                double d=q.cost(a);
+                double d=q.cost(a,yaw,now);
                 if(d<best){best=d;match=q;candidate=a;}
             }
             if(match==null)break;
-            match.accept(candidate,now);
+            match.accept(candidate,now,yaw);
             pending.remove(candidate);
         }
-        for(Target a:pending)if(a.score>=ENTER)tracks.add(new Track(a,now,next++));
+        for(Target a:pending)if(a.score>=ENTER)tracks.add(new Track(a,now,next++,yaw));
         List<Target> result=new ArrayList<>();
         for(Track q:tracks)if(q.confirmed){
             long age=now-q.seen;
-            float alpha=age==0?1:Math.min(.76f,(HOLD-age)/480f);
-            if(alpha>0)result.add(q.last.snapshot(alpha));
+            long ttl=lifetime(q);
+            float alpha=age==0?1:Math.min(.72f,(ttl-age)/(float)ttl);
+            Target out=q.last.snapshot(alpha);
+            double delta=q.heading-yaw;
+            out.x=(float)(q.last.x*Math.cos(delta)+q.last.z*Math.sin(delta));
+            out.z=(float)(q.last.z*Math.cos(delta)-q.last.x*Math.sin(delta));
+            result.add(out);
         }
         return result;
     }

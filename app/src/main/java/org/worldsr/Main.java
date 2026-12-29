@@ -17,6 +17,7 @@ import java.util.*;
 
 public class Main extends Activity {
     Scene scene;
+    SpaceView space;
     volatile int lensCm;
     void calibrate(){
         android.app.AlertDialog.Builder dialog=new android.app.AlertDialog.Builder(this);
@@ -46,15 +47,19 @@ public class Main extends Activity {
             return insets;
         });
         lensCm=getPreferences(MODE_PRIVATE).getInt("lensCm",130);
-        scene=new Scene(this);
-        root.addView(scene,new LinearLayout.LayoutParams(-1,0,1));
+        space=new SpaceView(this);
+        scene=new Scene(this,space);
+        FrameLayout stack=new FrameLayout(this);
+        stack.addView(space);
+        stack.addView(scene);
+        root.addView(stack,new LinearLayout.LayoutParams(-1,0,1));
         LinearLayout controls=new LinearLayout(this);
         int dp=(int)getResources().getDisplayMetrics().density;
         controls.setPadding(10*dp,6*dp,10*dp,8*dp);
         mode=button(controls,"识别框",v->{
             scene.raw=!scene.raw;
             mode.setText(scene.raw?"三维视图":"识别框");
-            scene.invalidate();
+            scene.message("切换视图…");
         });
         demo=button(controls,"演示",v->{
             stop();
@@ -65,6 +70,10 @@ public class Main extends Activity {
             if(scene.demo) scene.sample(); else start();
         });
         button(controls,"高度",v->calibrate());
+        button(controls,"多摄",v->new android.app.AlertDialog.Builder(this)
+                .setTitle("后摄能力 · 只读检测")
+                .setMessage(CameraInfo.describe(getSystemService(CameraManager.class)))
+                .setPositiveButton("关闭",null).show());
         button(controls,"重试",v->{
             if(scene.demo){demo.performClick();return;}
             stop(); asked=false; start();
@@ -74,12 +83,12 @@ public class Main extends Activity {
     }
     Button button(LinearLayout bar,String label,View.OnClickListener listener){
         Button btn=new Button(this,null,android.R.attr.borderlessButtonStyle);
-        btn.setText(label);btn.setTextColor(0xff1469ce);btn.setOnClickListener(listener);
+        btn.setPadding(0,0,0,0);btn.setTextSize(13);btn.setText(label);btn.setTextColor(0xff1469ce);btn.setOnClickListener(listener);
         bar.addView(btn,new LinearLayout.LayoutParams(0,-2,1));
         return btn;
     }
-    @Override protected void onResume(){super.onResume();resumed=true;start();}
-    @Override protected void onPause(){resumed=false;stop();super.onPause();}
+    @Override protected void onResume(){super.onResume();space.onResume();resumed=true;start();}
+    @Override protected void onPause(){resumed=false;stop();space.onPause();super.onPause();}
     @Override public void onRequestPermissionsResult(int code,String[] permissions,int[] grants){
         super.onRequestPermissionsResult(code,permissions,grants);
         if(resumed)start();
@@ -114,11 +123,24 @@ public class Main extends Activity {
         float focal=.72f;
         final Tracker tracker=new Tracker();
         final SensorManager sensors=getSystemService(SensorManager.class);
+        volatile float yaw=Float.NaN;
+        volatile long headingTime;
+        final float[] rotation=new float[9];
         volatile float pitch=Float.NaN;
         volatile long sampleTime;
         final SensorEventListener gravity=new SensorEventListener(){
             public void onAccuracyChanged(Sensor s,int accuracy){}
             public void onSensorChanged(SensorEvent e){
+                if(e.sensor.getType()==Sensor.TYPE_GAME_ROTATION_VECTOR ||
+                        e.sensor.getType()==Sensor.TYPE_ROTATION_VECTOR){
+                    SensorManager.getRotationMatrixFromVector(rotation,e.values);
+                    // Rear optical axis is device -Z, projected onto the horizontal plane.
+                    if(Math.hypot(rotation[2],rotation[5])>.35){
+                        yaw=(float)Math.atan2(-rotation[2],-rotation[5]);
+                        headingTime=e.timestamp;
+                    }
+                    return;
+                }
                 float gx=e.values[0],gy=e.values[1],gz=e.values[2];
                 // Portrait Android +Z points out of the screen, opposite the rear lens.
                 float angle=(float)Math.atan2(gz,Math.hypot(gx,gy));
@@ -135,6 +157,9 @@ public class Main extends Activity {
                 Sensor sensor=sensors.getDefaultSensor(Sensor.TYPE_GRAVITY);
                 if(sensor==null)sensor=sensors.getDefaultSensor(Sensor.TYPE_ACCELEROMETER);
                 if(sensor!=null)sensors.registerListener(gravity,sensor,SensorManager.SENSOR_DELAY_GAME);
+                Sensor heading=sensors.getDefaultSensor(Sensor.TYPE_GAME_ROTATION_VECTOR);
+                if(heading==null)heading=sensors.getDefaultSensor(Sensor.TYPE_ROTATION_VECTOR);
+                if(heading!=null)sensors.registerListener(gravity,heading,SensorManager.SENSOR_DELAY_GAME);
                 CameraManager manager=getSystemService(CameraManager.class);
                 for(String key:manager.getCameraIdList()){
                     CameraCharacteristics info=manager.getCameraCharacteristics(key);
@@ -163,10 +188,11 @@ public class Main extends Activity {
                 if(image==null||now-last<80)return;
                 last=now;
                 float tilt=SystemClock.elapsedRealtimeNanos()-sampleTime<500000000L?pitch:Float.NaN;
+                float heading=SystemClock.elapsedRealtimeNanos()-headingTime<500000000L?yaw:Float.NaN;
                 int cm=lensCm;
                 List<Target> boxes=detector.detect(image,angle,focal);
                 for(Target a:boxes)a.project(tilt,cm*.01f);
-                List<Target> targets=tracker.update(boxes,now);
+                List<Target> targets=tracker.update(boxes,now,heading);
                 boolean raw=scene.raw;
                 if(raw){
                     boxes.removeIf(a->a.score<Tracker.ENTER);
@@ -174,7 +200,7 @@ public class Main extends Activity {
                 long cost=SystemClock.elapsedRealtime()-now;
                 Bitmap bitmap=raw?Bitmap.createBitmap(detector.pixels,320,320,Bitmap.Config.ARGB_8888):null;
                 runOnUiThread(()->{if(run==this && raw==scene.raw)
-                    scene.update(raw?boxes:targets,bitmap,cost,tilt,cm);});
+                    scene.update(raw?boxes:targets,bitmap,cost,tilt,cm,Float.isFinite(heading));});
             }catch(Exception e){Log.e("WorldSR","Inference",e);fail("推理失败 "+e.getClass().getSimpleName());}
         }
         @Override public void onOpened(CameraDevice device){

@@ -48,6 +48,26 @@ public class ProjectionTest {
         List<Target> two=frame(pair,100,chair(.62f,1),chair(.39f,1));
         assert two.size()==2 && two.get(0).x<0 && two.get(1).x>0;
         assert two.get(0).trackId!=two.get(1).trackId;
+        Tracker memory=new Tracker();
+        for(int i=0;i<3;i++)memory.update(Collections.singletonList(chair(.5f,1)),100*i,0);
+        Target left=memory.update(Collections.emptyList(),350,(float)Math.PI/2).get(0);
+        assert left.x<-2 && Math.abs(left.z)<.001 && left.opacity<1;
+        Target behind=memory.update(Collections.emptyList(),2000,(float)Math.PI).get(0);
+        assert behind.z<-2 && behind.trackId==left.trackId;
+        List<Target> again=memory.update(Collections.singletonList(chair(.5f,1)),2500,0);
+        assert again.size()==1 && again.get(0).trackId==left.trackId && again.get(0).opacity==1;
+        memory.update(Collections.emptyList(),2700,-1);
+        assert memory.update(Collections.emptyList(),8500,-1).isEmpty();
+        assert Math.abs(Tracker.wrap(Math.toRadians(359))-Math.toRadians(-1))<.00001;
+        for(int id:new int[]{0,61}){
+            Tracker fixed=new Tracker();
+            for(int i=0;i<3;i++)fixed.update(Collections.singletonList(
+                    new Target(id,.4f,.2f,.6f,.5f,1,.7f)),100*i,0);
+            float yaw=id==0?1:0;
+            fixed.update(Collections.emptyList(),400,yaw);
+            assert fixed.update(Collections.emptyList(),1000,yaw).isEmpty();
+        }
+        System.out.println("Yaw, reacquisition, wraparound and memory expiry OK");
         System.out.println("Pitch, range fusion, jitter, dropout, expiry and association OK");
     }
 }
