@@ -62,5 +62,14 @@ final class ImuBuffer {
         }
         return count;
     }
+    boolean quiet(int n){
+        if(n<2)return false;
+        for(int i=0;i<n*7;i+=7){
+            double spin=rows[i+1]*rows[i+1]+rows[i+2]*rows[i+2]+rows[i+3]*rows[i+3];
+            double g=Math.sqrt(rows[i+4]*rows[i+4]+rows[i+5]*rows[i+5]+rows[i+6]*rows[i+6]);
+            if(spin>.025*.025||Math.abs(g-9.81)>.16)return false;
+        }
+        return true;
+    }
     void restart(){last=origin=0;}
 }

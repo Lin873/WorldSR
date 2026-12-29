@@ -11,6 +11,9 @@ final class Navigation {
     private int good;
     boolean tracking;
     boolean accept(double[] raw,long ms,Pose attitude){
+        return accept(raw,ms,attitude,false);
+    }
+    boolean accept(double[] raw,long ms,Pose attitude,boolean stationary){
         if(!attitude.oriented||raw[0]<10||Math.hypot(raw[4],raw[5])<.28)return false;
         for(int i=0;i<10;i++)if(!Double.isFinite(raw[i]))return false;
         double yaw=Math.atan2(raw[4],raw[5]);
@@ -24,10 +27,12 @@ final class Navigation {
         double dh=raw[3]-startH;
         double dt=(ms-last)*.001;
         double turn=Tracker.wrap(yaw-Math.atan2(s,c)-attitude.yaw);
-        if(dt<0||dt>.45||Math.hypot(nextX-x,nextZ-z)>.065+3.4*dt||
-                Math.abs(dh-height)>.06+2.6*dt||Math.abs(turn-yawOffset)>.32)return false;
+        if(dt<0||dt>.85||Math.hypot(nextX-x,nextZ-z)>Math.min(.85,.065+3.4*dt)||
+                Math.abs(dh-height)>Math.min(.45,.06+2.6*dt)||Math.abs(Tracker.wrap(turn-yawOffset))>.32)return false;
         last=ms;
         yawOffset+=.12f*Tracker.wrap(turn-yawOffset);
+        // Bound the quiet zone so a sustained slow translation can break out.
+        if(stationary&&Math.hypot(nextX-x,nextZ-z)<.045&&Math.abs(dh-height)<.035)return true;
         if(Math.hypot(nextX-x,nextZ-z)>.012){
             x=(float)nextX;z=(float)nextZ;
         }

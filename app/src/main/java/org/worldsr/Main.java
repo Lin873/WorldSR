@@ -21,21 +21,9 @@ public class Main extends Activity {
     Scene scene;
     SpaceView space;
     volatile int lensCm;
-    void calibrate(){
-        android.app.AlertDialog.Builder dialog=new android.app.AlertDialog.Builder(this);
-        String[] choices=new String[17];
-        for(int i=0;i<choices.length;i++)choices[i]=(60+10*i)+" cm";
-        dialog.setTitle("后摄镜头离地高度");
-        dialog.setSingleChoiceItems(choices,(lensCm-60)/10,(d,i)->{
-            lensCm=60+i*10;
-            getPreferences(MODE_PRIVATE).edit().putInt("lensCm",lensCm).apply();
-            d.dismiss();
-        });
-        dialog.setNegativeButton("取消",null).show();
-    }
+    GlassUi ui;
     CameraRun run;
     boolean resumed,asked;
-    Button mode,demo,multi,arrows,height,policy;
     boolean limited=true;
     boolean preferWide,skipWide;
     boolean high;
@@ -44,9 +32,24 @@ public class Main extends Activity {
         layer=scene.layer=index;
         if(run!=null)run.viewMode=index;
         scene.message("正在切换…");
-        mode.setTextColor(index==0?0xff18232f:0xff1469ce);
-        demo.setTextColor(index==1?0xff18232f:0xff1469ce);
-        height.setTextColor(index==2?0xff18232f:0xff1469ce);
+        ui.refresh();
+    }
+    void showView(boolean raw){
+        if(scene.demo&&raw)demo();
+        if(raw==scene.raw)return;
+        scene.select(raw);
+        ui.refresh();
+    }
+    void demo(){
+        boolean enter=!scene.demo;
+        scene.demo=false;
+        scene.raw=false;
+        if(enter){
+            stop();
+            scene.demo=true;
+            scene.sample();
+        }else start();
+        ui.refresh();
     }
     boolean dualMode,fusionMode;
     int switchSeq;
@@ -57,16 +60,9 @@ public class Main extends Activity {
         int seq=++switchSeq;
         dualMode=scene.dual=enable;
         scene.raw=false;
-        mode.setText(enable?"双路":"识别框");
-        demo.setText(enable?"深度":"演示");
-        height.setText(enable?"点云":"高度");
-        arrows.setText(enable?(high?"切流畅":"切高清"):scene.arrows?"收起":"方向");
-        mode.setEnabled(true);
+        scene.demo=false;
         layer=scene.layer=0;
-        for(Button b:new Button[]{mode,demo,height})b.setTextColor(0xff1469ce);
-        if(enable)mode.setTextColor(0xff18232f);
-        policy.setText(enable?(limited?"切连续":"切低延迟"):"重置");
-        multi.setText(enable?"退出双摄":fuse?"退出融合":"多摄");
+        ui.refresh();
         CameraRun old=run;
         Runnable resume=()->{if(seq==switchSeq)start();};
         if(old!=null)old.afterClose=resume;
@@ -98,66 +94,10 @@ public class Main extends Activity {
         stack.addView(space);
         stack.addView(scene);
         root.addView(stack,new LinearLayout.LayoutParams(-1,0,1));
-        LinearLayout controls=new LinearLayout(this);
-        int dp=(int)getResources().getDisplayMetrics().density;
-        controls.setPadding(10*dp,6*dp,10*dp,8*dp);
-        mode=button(controls,"识别框",v->{
-            if(dualMode){layer(0);return;}
-            scene.raw=!scene.raw;
-            mode.setText(scene.raw?"三维视图":"识别框");
-            scene.message("切换视图…",true);
-        });
-        demo=button(controls,"演示",v->{
-            if(dualMode){layer(1);return;}
-            stop();
-            scene.demo=!scene.demo;
-            demo.setText(scene.demo?"返回实拍":"演示");
-            mode.setEnabled(!scene.demo);
-            scene.raw=false; mode.setText("识别框");
-            if(scene.demo) scene.sample(); else start();
-        });
-        height=button(controls,"高度",v->{if(dualMode)layer(2);else calibrate();});
-        arrows=button(controls,"方向",v->{
-            if(dualMode){high=!high;switchMode(true);return;}
-            scene.arrows=!scene.arrows;
-            arrows.setText(scene.arrows?"收起":"方向");
-            scene.invalidate();
-        });
-        multi=button(controls,"多摄",v->{
-            if(dualMode||fusionMode){switchMode(false);return;}
-            String[] items={"双目融合 SR  ·  超广角识别 + 主摄测距","双摄实验  ·  预览、深度与点云",
-                    preferWide?"单摄用默认":"单摄用超广角","查看镜头标定"};
-            new android.app.AlertDialog.Builder(this).setTitle("选择相机模式")
-                .setItems(items,(d,i)->{
-                    if(i==3){
-                        new android.app.AlertDialog.Builder(this).setTitle("后摄标定")
-                            .setMessage(CameraInfo.describe(getSystemService(CameraManager.class)))
-                            .setPositiveButton("关闭",null).show();
-                        return;
-                    }
-                    if(scene.demo){scene.demo=false;demo.setText("演示");}
-                    if(i==2){
-                        preferWide=!preferWide;
-                        skipWide=false;
-                        getPreferences(MODE_PRIVATE).edit().putBoolean("wideSingle",preferWide).apply();
-                    }
-                    high=false;
-                    switchMode(i==1,i==0);
-                }).setNegativeButton("取消",null).show();
-        });
-        policy=button(controls,"重置",v->{
-            if(dualMode){limited=!limited;switchMode(true);return;}
-            if(scene.demo){demo.performClick();return;}
-            skipWide=false;asked=false;switchMode(false,fusionMode);
-        });
-        root.addView(controls);
+        scene.arrows=getPreferences(MODE_PRIVATE).getBoolean("arrows",false);
+        scene.showLines=getPreferences(MODE_PRIVATE).getBoolean("showLines",true);
+        ui=new GlassUi(this,stack);
         setContentView(root);
-    }
-    Button button(LinearLayout bar,String label,View.OnClickListener listener){
-        Button btn=new Button(this,null,android.R.attr.borderlessButtonStyle);
-        btn.setPadding(0,0,0,0);btn.setTextSize(13);btn.setText(label);btn.setTextColor(0xff1469ce);btn.setOnClickListener(listener);
-        bar.addView(btn,new LinearLayout.LayoutParams(0,-2,1));
-        return btn;
     }
     @Override protected void onResume(){super.onResume();space.onResume();resumed=true;start();}
     @Override protected void onPause(){resumed=false;stop();space.onPause();super.onPause();}
@@ -237,6 +177,7 @@ public class Main extends Activity {
             else handler.postDelayed(this::checkStream,1500);
         }
         final Tracker tracker=new Tracker();
+        private int mappedGeneration;
         final SensorManager sensors=getSystemService(SensorManager.class);
         final Motion motion=new Motion();
         final Vio vio=new Vio();
@@ -329,34 +270,43 @@ public class Main extends Activity {
                 vio.report(SystemClock.elapsedRealtimeNanos(),stamp,midpoints.containsKey(image.getTimestamp()));
                 String report=vio.status(),details=vio.details;
                 float rise=vio.height();
-                boolean active=vio.tracking();
-                boolean frozen=vio.lost;
+                boolean active=vio.track.active();
+                boolean frozen=vio.track.holding();
+                int generation=vio.track.generation;
                 List<Boundaries.Wall> walls=vio.room.visible;
                 runOnUiThread(()->{
                     if(run!=this)return;
                     scene.lens=lens.physical==null?"默认后摄":"超广角 ID "+lens.physical;
                     space.zoom=lens.physical==null?SpaceView.F:.56f;
                     scene.details=details;
-                    scene.located(pose,motion,report,rise,active,walls);
+                    scene.located(pose,motion,report,rise,active,walls,generation);
                 });
                 if(detecting||now-lastDetect<85)return;
                 lastDetect=now;
                 Detector.convert(image,angle,detector.rgb,detector.pixels);
                 detecting=true;
                 boolean raw=scene.raw;
+                float[] segments=raw&&scene.showLines?vio.overlay(image,stamp):null;
                 inference.post(()->{
                     try{
                         if(closed)return;
+                        if(mappedGeneration!=generation){
+                            tracker.clear();
+                            mappedGeneration=generation;
+                        }
+                        if(frozen&&!raw)return;
                         List<Target> boxes=detector.infer(focal);
                         float h=Math.max(.25f,cm*.01f+rise);
                         for(Target a:boxes)a.project(pose.pitch,h);
-                        List<Target> targets=frozen?Collections.emptyList():tracker.map(boxes,ms,pose,active);
+                        List<Target> targets=frozen?Collections.emptyList():tracker.map(boxes,ms,pose,active,h);
                         if(raw)boxes.removeIf(a->a.score<Tracker.ENTER);
                         Bitmap bitmap=raw?Bitmap.createBitmap(detector.pixels,320,320,Bitmap.Config.ARGB_8888):null;
                         long cost=SystemClock.elapsedRealtime()-now;
                         runOnUiThread(()->{
-                            if(run==this&&raw==scene.raw)
+                            if(run==this&&raw==scene.raw&&generation==scene.generation){
+                                scene.segments=segments;
                                 scene.update(raw?boxes:targets,bitmap,cost,pose,cm,motion);
+                            }
                         });
                     }catch(Exception e){fail("识别异常 "+e.getClass().getSimpleName());}
                     finally{detecting=false;}
@@ -410,7 +360,7 @@ public class Main extends Activity {
                     skipWide=true;
                     switchMode(false);
                     Toast.makeText(Main.this,text+"，尝试默认后摄",Toast.LENGTH_LONG).show();
-                }else{stop();scene.message(text+" · 请点重置");}
+                }else{stop();scene.message(text+" · 设置中可重试");}
             });
         }
         void release(){

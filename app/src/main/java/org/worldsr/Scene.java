@@ -8,7 +8,10 @@ import java.util.*;
 final class Scene extends View {
     static final int ink=0xff202b39,muted=0xff647484,blue=0xff1976ec;
     final Paint p=new Paint(Paint.ANTI_ALIAS_FLAG|Paint.FILTER_BITMAP_FLAG);
-    volatile boolean raw;
+    volatile boolean raw,showLines;
+    int generation,dockInset;
+    float[] segments;
+    long rebasedUntil;
     boolean demo,arrows,dual;
     Bitmap second,lastShown;
     int layer,frames,shown;
@@ -25,14 +28,7 @@ final class Scene extends View {
         float u=getWidth()/390f;
         if(!demo&&!navigation.isEmpty()&&event.getX()<282*u&&event.getY()>=78*u&&event.getY()<=145*u){
             if(event.getAction()==android.view.MotionEvent.ACTION_UP){
-                String summary=lens+"\n"+details+String.format(Locale.US,
-                        "\n\nX %+.2f    Z %+.2f    高差 %+.2f m\n候选立面 %d 段",position.x,position.z,rise,walls.size());
-                new android.app.AlertDialog.Builder(getContext()).setTitle("空间定位 · 诊断快照")
-                        .setMessage(summary).setPositiveButton("关闭",null)
-                        .setNeutralButton("复制数据",(d,i)->{
-                            android.content.ClipboardManager cb=getContext().getSystemService(android.content.ClipboardManager.class);
-                            cb.setPrimaryClip(android.content.ClipData.newPlainText("WorldSR",summary));
-                        }).show();
+                ((Main)getContext()).ui.diagnostics();
             }
             return true;
         }
@@ -82,19 +78,23 @@ final class Scene extends View {
             if(frame==null){text(c,"暂无深度数据",195,mid,14,muted,true);continue;}
             float ratio=Math.min(368f/frame.getWidth(),side/frame.getHeight());
             float w=frame.getWidth()*ratio/2,h=frame.getHeight()*ratio/2;
-            c.drawBitmap(frame,null,new RectF(195-w,mid-h,195+w,mid+h),p);
+            RectF bounds=new RectF(195-w,mid-h,195+w,mid+h);
+            c.save();
+            Path crop=new Path();crop.addRoundRect(bounds,14,14,Path.Direction.CW);c.clipPath(crop);
+            c.drawBitmap(frame,null,bounds,p);c.restore();
             if(layer!=0 && (i==0||layer==1)){
                 float r=Math.max(w,h)*.15f;
                 p.setStyle(Paint.Style.STROKE);p.setStrokeWidth(1.4f);p.setColor(Color.WHITE);
                 c.drawRect(195-r,mid-r,195+r,mid+r,p);p.setStyle(Paint.Style.FILL);
             }
         }
-        text(c,info[3],195,height-43,14,ink,true);
+        panel(c,20,height-62,370,height-5,19);
+        text(c,info[3],195,height-39,13,ink,true);
         text(c,info[2]+(layer==0?"":"  ·  暖近冷远"),195,height-17,12,muted,true);
     }
     void arrow(Canvas c,Target a){
-        float x=195+height*view.zoom*a.x/view.depth(0,a.z);
-        float y=height*view.screenY(0,a.z);
+        float x=195+height*view.zoom*a.x/view.depth(a.baseY,a.z);
+        float y=height*view.screenY(a.baseY,a.z);
         int color=a.confidence>=.55f?blue:muted;
         c.save(); c.translate(x,y);c.rotate((float)Math.toDegrees(a.yaw));
         poly(c,color,0,-31,7,-18,2,-20,2,0,-2,0,-2,-20,-7,-18);
@@ -118,7 +118,24 @@ final class Scene extends View {
     private String navigation="";
     private boolean active,scheduled;
     private float rise;
-    void located(Pose pose,Motion sensors,String state,float dy,boolean valid,List<Boundaries.Wall> edges){
+    String coordinates(){
+        return String.format(Locale.US,"X %+.2f    Z %+.2f    高差 %+.2f m\n距起点 %.2f m    朝向 %+.0f°    立面 %d 段",
+                position.x,position.z,rise,Math.hypot(position.x,position.z),Math.toDegrees(position.yaw),walls.size());
+    }
+    void select(boolean camera){
+        raw=camera;
+        input=null;segments=null;targets=new ArrayList<>();labelsHit.clear();
+        if(!raw&&motion!=null)render(true);
+        invalidate();
+    }
+    void located(Pose pose,Motion sensors,String state,float dy,boolean valid,List<Boundaries.Wall> edges,int map){
+        boolean changed=generation!=map||walls!=edges;
+        if(generation!=map){
+            generation=map;
+            rebasedUntil=android.os.SystemClock.elapsedRealtime()+4000;
+            path=Collections.emptyList();world=Collections.emptyList();labelsHit.clear();
+            follow=new Viewpoint.Follow();
+        }
         motion=sensors;oriented=pose.oriented;navigation=state;active=valid;rise=dy;walls=edges;
         if(active){
             Pose tail=path.isEmpty()?Pose.HOME:path.get(path.size()-1);
@@ -129,7 +146,7 @@ final class Scene extends View {
             }
         }
         position=pose;
-        if(!raw)render(false);
+        if(!raw)render(changed);
         invalidate();
     }
     private final Runnable animate=()->{
@@ -152,15 +169,13 @@ final class Scene extends View {
         space.show(targets,path,view,walls);
         invalidate();
     }
-    void message(String s){message(s,false);}
-    void message(String s,boolean keepPosition){
+    void message(String s){
         fusionInfo="";lens="";since=0;frames=shown=0;lastShown=null;status=s;
         targets=new ArrayList<>();world=Collections.emptyList();
-        if(!keepPosition){
-            path=Collections.emptyList();position=Pose.HOME;navigation="";walls=Collections.emptyList();active=false;
-            follow=new Viewpoint.Follow();oriented=false;
-            view=new Viewpoint(Pose.HOME,Pose.HOME,SpaceView.F,0);
-        }
+        generation=0;rebasedUntil=0;segments=null;details="";rise=0;
+        path=Collections.emptyList();position=Pose.HOME;navigation="";walls=Collections.emptyList();active=false;
+        follow=new Viewpoint.Follow();oriented=false;
+        view=new Viewpoint(Pose.HOME,Pose.HOME,SpaceView.F,0);
         motion=null;space.show(targets,path,view,walls);
         input=second=null;labelsHit.clear();invalidate();
     }
@@ -175,11 +190,13 @@ final class Scene extends View {
     }
     void sample(){
         space.zoom=SpaceView.F;
-        float[][] items={{62,-.7f,5},{0,1.05f,3.8f},{66,-.65f,2.7f},{61,.58f,1.65f}};
+        float[][] items={{62,-.7f,5},{0,1.05f,3.8f},{66,-.42f,2.7f},{72,-.42f,2.7f},{61,.78f,1.68f}};
         targets.clear();
         for(float[] row:items){
             Target obj=new Target((int)row[0],0,0,1,1,1,1);
-            obj.yaw=new float[]{2.65f,-1.25f,.4f,-2.35f}[targets.size()];obj.x=row[1];obj.z=row[2];targets.add(obj);
+            if(obj.id==72){obj.baseY=Supports.TABLE;obj.supportId=3;}
+            obj.trackId=targets.size()+1;
+            obj.yaw=new float[]{2.65f,-1.25f,2.9f,2.9f,-2.35f}[targets.size()];obj.x=row[1];obj.z=row[2];targets.add(obj);
         }
         space.show(targets,path,view,walls);status="模拟数据";invalidate();
     }
@@ -228,11 +245,20 @@ final class Scene extends View {
         for(int i=targets.size()-1;i>=0;i--){
             Target t=targets.get(i);
             if(t.z<=.05f)continue;
-            float h=SpaceView.modelHeight(t.id);
+            float h=t.baseY+SpaceView.modelHeight(t.id);
             float x=195+height*view.zoom*t.x/view.depth(h,t.z);
             float y=height*view.screenY(h,t.z)-13;
-            if(x<0||x>390||y<90)continue;
-            String label=(t.stereo?"双 · ":"")+Target.names[t.id]+(demo?"":" #"+t.trackId)+String.format(Locale.US,"  ≈%.1fm",Math.hypot(t.x-selfX,t.z-selfZ));
+            if(t.id==66){
+                // Leave room above the tabletop for the screen and its label.
+                for(Target obj:targets)if(obj.supportId!=0&&obj.supportId==t.trackId){
+                    float front=t.z-.5f*(Supports.WIDTH*Math.abs((float)Math.sin(t.yaw))+
+                            Supports.DEPTH*Math.abs((float)Math.cos(t.yaw)));
+                    y=height*view.screenY(Supports.TABLE,front)+17;
+                    break;
+                }
+            }
+            if(x<0||x>390||y<90||y>height-dockInset*390f/getWidth()-70)continue;
+            String label=(t.baseY>0?"桌上 · ":"")+(t.stereo?"双 · ":"")+Target.names[t.id]+(demo?"":" #"+t.trackId)+String.format(Locale.US,"  ≈%.1fm",Math.hypot(t.x-selfX,t.z-selfZ));
             p.setTextSize(12);
             float half=p.measureText(label)/2+8;
             x=Math.max(half+4,Math.min(386-half,x));
@@ -243,55 +269,74 @@ final class Scene extends View {
                 overlap=box.right>285 && box.top<155 && !demo && oriented;
                 for(RectF other:occupied)overlap|=RectF.intersects(box,other);
                 if(!overlap)break;
-                box.offset(0,-24);
+                box.offset(0,t.id==66?24:-24);
             }
-            if(overlap||box.top<(demo?75:navigation.isEmpty()?111:149))continue;
+            if(overlap||box.bottom>height-dockInset*390f/getWidth()-58||box.top<(demo?75:navigation.isEmpty()?111:149))continue;
             labelsHit.put(box,t);
             occupied.add(box);
             p.setColor(0xeaffffff);c.drawRoundRect(box,11,11,p);
             text(c,label,x,box.centerY()+4,12,t.opacity<1?muted:t.stereo?0xff00735d:ink,true);
         }
     }
+    private void panel(Canvas c,float x,float y,float r,float b,float radius){
+        p.setColor(0x126185af);c.drawRoundRect(x,y+2,r,b+2,radius,radius,p);
+        p.setColor(0xdffaffff);c.drawRoundRect(x,y,r,b,radius,radius,p);
+        p.setStyle(Paint.Style.STROKE);p.setStrokeWidth(1.2f);p.setColor(0xffffffff);
+        c.drawRoundRect(x,y,r,b,radius,radius,p);p.setStyle(Paint.Style.FILL);
+    }
     @Override protected void onDraw(Canvas c){
         float unit=getWidth()/390f;
         height=getHeight()/unit;
         c.scale(unit,unit);
-        if(dual){dualPanel(c);return;}
+        float bottom=height-dockInset/unit;
+        if(dual){height=bottom;dualPanel(c);return;}
         if(raw)c.drawColor(0xfff6f8fa);
         if(!raw){
             labels(c);
             if(oriented && !demo)radar(c);
             if(!demo&&!navigation.isEmpty()){
-                p.setColor(0xf2ffffff);
-                c.drawRoundRect(18,78,280,143,13,13,p);
-                text(c,navigation,141,97,12,active?0xff00735d:0xffab5808,true);
+                panel(c,16,76,282,146,19);
+                p.setColor(active?0xff0aa882:0xffeb8d2d);
+                c.drawCircle(31,93,3.5f,p);
+                text(c,navigation,148,97,11.5f,active?0xff00735d:0xffab5808,true);
                 text(c,"›",266,99,18,muted,true);
                 text(c,String.format(Locale.US,"X %+.2f    Z %+.2f    高差 %+.2f m",
                         position.x,position.z,rise),149,116,12,ink,true);
-                text(c,String.format(Locale.US,"距起点 %.2f m    朝向 %+.0f°    边界 %d",
+                text(c,String.format(Locale.US,"原点 %.2f m    朝向 %+.0f°    立面 %d",
                         Math.hypot(position.x,position.z),Math.toDegrees(view.actor.yaw),walls.size()),149,134,12,muted,true);
             }
         }else if(input!=null){
-            float top=(height-390)/2;
-            c.drawBitmap(input,null,new RectF(0,top,390,top+390),p);
+            float side=Math.min(390,Math.max(130,bottom-154)),left=(390-side)/2;
+            float top=(bottom-side+30)/2;
+            RectF area=new RectF(left,top,left+side,top+side);
+            c.save();
+            Path frame=new Path();frame.addRoundRect(area,20,20,Path.Direction.CW);c.clipPath(frame);
+            c.drawBitmap(input,null,area,p);
+            if(showLines&&segments!=null){
+                p.setColor(0xe04effed);p.setStrokeWidth(1.7f);
+                for(int i=0;i<segments.length;i+=4)
+                    c.drawLine(left+side*segments[i],top+side*segments[i+1],left+side*segments[i+2],top+side*segments[i+3],p);
+            }
             for(Target a:targets){
-                float x=Math.max(0,a.l*390),y=top+a.t*390;
+                float x=left+Math.max(0,a.l*side),y=top+a.t*side;
                 p.setColor(blue);p.setStyle(Paint.Style.STROKE);p.setStrokeWidth(2);
-                c.drawRect(x,y,a.r*390,top+a.b*390,p);p.setStyle(Paint.Style.FILL);
+                c.drawRect(x,y,left+a.r*side,top+a.b*side,p);p.setStyle(Paint.Style.FILL);
                 String label=(a.stereo?"双 · ":"")+Target.names[a.id]+" "+Math.round(a.score*100)+"%";
                 if(a.stereo){
                     label=Target.names[a.id]+String.format(Locale.US,"  %.2f → %.2f m",a.monoRange,a.z);
                     p.setColor(0xff00735d);
                 }
-                p.setTextSize(13);x=Math.min(x,378-p.measureText(label));
+                p.setTextSize(13);x=Math.min(x,left+side-12-p.measureText(label));
                 c.drawRect(x,y,x+p.measureText(label)+12,y+21,p);
                 text(c,label,x+6,y+15,13,Color.WHITE,false);
             }
+            c.restore();
         }
         p.setFakeBoldText(true);
         text(c,"WorldSR",22,42,26,ink,false);p.setFakeBoldText(false);
         String viewName=raw?"相机识别":oriented?"第三人称 · 空间定位":"第三人称 · 短时跟踪";
         text(c,demo?"演示场景":viewName+(lens.isEmpty()?"":"  /  "+lens),23,66,13,muted,false);
+        panel(c,273,19,372,54,18);
         p.setColor(demo?0xffff9e30:blue);c.drawCircle(290,36,4,p);
         int live=0;
         for(Target t:targets)if(t.opacity==1)live++;
@@ -303,7 +348,12 @@ final class Scene extends View {
             c.drawRoundRect(20,top,278,top+26,13,13,p);
             text(c,fusionInfo,149,top+18,13,0xff00735d,true);
         }
-        text(c,status,195,height-43,14,ink,true);
-        text(c,raw&&!fusionInfo.isEmpty()?"绿色框  ·  单目 → 融合后的前向距离":arrows&&!raw?"点标签转 45°  ·  蓝色为运动估计，灰色为参考":demo?"示例布局 · 相机已关闭":raw?"本地识别  /  置信度 ≥ 42%":!fusionInfo.isEmpty()?"双目测距  ·  仅转向，暂停位移":active?"每格 1 米  ·  青色为候选立面  ·  淡色为记忆":"对准有纹理的场景，缓慢横移  ·  点左上卡片看诊断",195,height-19,12,muted,true);
+        boolean rebased=android.os.SystemClock.elapsedRealtime()<rebasedUntil;
+        String readout=rebased?"已自动恢复   ·   新原点 "+(generation+1):status;
+        p.setTextSize(12.5f);
+        float half=Math.min(180,p.measureText(readout)/2+17);
+        if(!readout.isEmpty())panel(c,195-half,bottom-57,195+half,bottom-28,14);
+        text(c,readout,195,bottom-38,12.5f,ink,true);
+        text(c,raw&&!fusionInfo.isEmpty()?"绿色框  ·  单目 → 融合后的前向距离":arrows&&!raw?"点标签转 45°  ·  蓝色为运动估计，灰色为参考":demo?"示例布局 · 相机已关闭":raw?(showLines&&segments!=null?"青色长线 "+segments.length/4+" 条   ·   蓝框为识别结果":"本地识别  /  置信度 ≥ 42%"):!fusionInfo.isEmpty()?"双目测距  ·  仅转向，暂停位移":active?"每格 1 米  ·  青色为候选立面  ·  淡色为记忆":"对准有纹理的场景，缓慢横移  ·  点左上卡片看诊断",195,bottom-10,11.5f,muted,true);
     }
 }

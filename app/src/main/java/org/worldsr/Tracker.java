@@ -8,6 +8,8 @@ final class Tracker {
     static final long HOLD=650;
     private final List<Track> tracks=new ArrayList<>();
     private int next=1;
+    private final Supports supports=new Supports();
+    synchronized void clear(){tracks.clear();supports.clear();}
     synchronized void rotate(int number){
         for(Track q:tracks)if(q.number==number){
             q.facing=wrap(q.facing+Math.PI/4);
@@ -118,6 +120,9 @@ final class Tracker {
         return result;
     }
     synchronized List<Target> map(List<Target> detections,long now,Pose pose,boolean mapping){
+        return map(detections,now,pose,mapping,1.30f);
+    }
+    synchronized List<Target> map(List<Target> detections,long now,Pose pose,boolean mapping,float height){
         for(Track q:tracks)q.used=false;
         tracks.removeIf(q->now-q.seen>=q.lifetime(pose,now,mapping));
         List<Target> pending=new ArrayList<>(detections);
@@ -149,6 +154,7 @@ final class Tracker {
             out.yaw=q.facing;out.confidence=q.confidence*alpha;
             result.add(out);
         }
+        supports.place(result,pose,height,now);
         return result;
     }
 }

@@ -25,8 +25,11 @@ cmake --build "$D/linux" --target replay worldvio -j 2
 "$D/linux/replay" "$MAV" > "$D/trajectory.csv"
 python3 tests/evaluate.py "$MAV" "$D/trajectory.csv"
 J=app/src/main/java/org/worldsr
-javac -encoding UTF-8 -d "$D/classes" "$J"/{Target,Tracker,Pose,Motion,Viewpoint,ImuBuffer,Navigation,Boundaries,NativeVio}.java tests/JniReplay.java
-LD_LIBRARY_PATH="$D:$D/linux" java -ea -Djava.library.path="$D/linux" -cp "$D/classes" org.worldsr.JniReplay "$MAV"
+unzip -p "$D/opencv.aar" classes.jar > "$D/cv.jar"
+javac -encoding UTF-8 -cp "$D/cv.jar" -d "$D/classes" "$J"/{Target,Tracker,Supports,Pose,Motion,Viewpoint,ImuBuffer,Navigation,Tracking,Structure,LineDetector,Boundaries,NativeVio}.java tests/{RoomTest,LineTest,JniReplay}.java
+java -ea -cp "$D/classes" org.worldsr.RoomTest
+java -ea -cp "$D/classes:$D/cv.jar" org.worldsr.LineTest "$D/libopencv_java490.so"
+LD_LIBRARY_PATH="$D:$D/linux" java -ea -Djava.library.path="$D/linux" -cp "$D/classes:$D/cv.jar" org.worldsr.JniReplay "$MAV" "$D/libopencv_java490.so"
 ```
 
-replay 使用数据集的完整标定，按时间对齐真值，计算不带尺度调整的 SE(3) 对齐误差。JniReplay 把惯性向量转换为模拟 Android 坐标，测试带行填充的直接缓冲区、时间插值、遮挡和静态图像。它没有模拟手机驱动、自动曝光或真实手机姿态服务。Android 运行性能、精度和温升须在设备上验证。
+replay 使用数据集的完整标定，按时间对齐真值，计算不带尺度调整的 SE(3) 对齐误差。JniReplay 把惯性向量转换为模拟 Android 坐标，测试带行填充的直接缓冲区、时间插值、遮挡和静态图像。提供第二个参数时回放 820 帧，加入 20 帧遮挡和自动重建，并验证亮度图上的长线与同帧三维地标关联。不提供第二个参数时运行 430 帧简短回放。它没有模拟手机驱动、自动曝光或真实手机姿态服务。Android 运行性能、精度和温升须在设备上验证。

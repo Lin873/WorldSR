@@ -100,7 +100,7 @@ final class FusionSession {
                 t.project(tilt,cm*.01f);
                 if(depth!=null)fusion.apply(t,depth,tilt);
             }
-            List<Target> tracked=owner.tracker.map(boxes,ms,pose,pose.oriented);
+            List<Target> tracked=owner.tracker.map(boxes,ms,pose,pose.oriented,cm*.01f);
             boolean raw=owner.rawView();
             if(raw)boxes.removeIf(a->a.score<Tracker.ENTER);
             Bitmap frame=raw?Bitmap.createBitmap(owner.detector.pixels,320,320,Bitmap.Config.ARGB_8888):null;

@@ -19,20 +19,23 @@ public class JniReplay {
     public static void main(String[] args)throws Exception{
         System.loadLibrary("worldvio");
         String base=args[0];
-        int frames=0,tracked=0,peakWalls=0,afterBlank=0;
+        boolean extended=args.length>1;
+        if(extended)System.load(args[1]);
+        LineDetector lines=extended?new LineDetector():null;
+        int frames=0,tracked=0,peakWalls=0,afterBlank=0,observations=0,withLines=0,restored=-1;
         ImuBuffer imu=new ImuBuffer();
         double[] result=new double[610];
-        Navigation nav=new Navigation();
+        Tracking tracking=new Tracking();
         Boundaries room=new Boundaries();
         ByteBuffer gray=ByteBuffer.allocateDirect(768*480+16);
-        long handle=NativeVio.open(752,480,90,new double[]{458.654,457.296,367.215,248.375,
-                -.28340811,.07395907,.00019359,.0000176187114,0});
+        double[] k={458.654,457.296,367.215,248.375,-.28340811,.07395907,.00019359,.0000176187114,0};
+        long handle=NativeVio.open(752,480,90,k);
         if(handle==0)throw new AssertionError("init");
         try(BufferedReader images=new BufferedReader(new FileReader(base+"/cam0/data.csv"));
             BufferedReader samples=new BufferedReader(new FileReader(base+"/imu0/data.csv"))){
             images.readLine();samples.readLine();
             long latest=0;
-            for(String line;(line=images.readLine())!=null&&frames<430;){
+            for(String line;(line=images.readLine())!=null&&frames<(extended?820:430);){
                 long stamp=Long.parseLong(line.split(",")[0]);
                 while(latest<stamp+55_000_000){
                     String[] fields=samples.readLine().split(",");
@@ -43,23 +46,43 @@ public class JniReplay {
                 assert n>0:n;
                 byte[] pixels=((DataBufferByte)ImageIO.read(new File(base+"/cam0/data/"+stamp+".png"))
                         .getRaster().getDataBuffer()).getData();
-                if(frames>=420)Arrays.fill(pixels,(byte)0);
+                boolean black=frames>=420&&frames<440;
+                if(black)Arrays.fill(pixels,(byte)0);
                 for(int y=0;y<480;y++)gray.position(16+768*y).put(pixels,752*y,752);
                 int size=NativeVio.estimate(handle,(stamp-imu.origin)*1e-9,gray,16,768,752,480,imu.rows,n,result);
                 assert size>=0;
                 if(size>0){
-                    if(frames>=420)afterBlank++;
+                    if(black)afterBlank++;
                     float yaw=(float)Math.atan2(result[4],result[5]);
                     Pose attitude=new Pose(0,0,yaw,0,0,true);
-                    if(nav.accept(result,stamp/1000000,attitude)){
+                    if(tracking.accept(result,stamp/1000000,attitude,imu.quiet(n))){
                         tracked++;
-                        room.observe(result,size,nav,1.3f,stamp/1000000);
+                        if(tracking.generation>0&&restored<0){
+                            restored=frames;room=new Boundaries();
+                        }
+                        if(tracking.active()&&room.due(stamp/1000000)){
+                            Structure edges=lines==null?Structure.NONE:lines.detect((ByteBuffer)gray.position(16),768,752,480);
+                            room.observe(result,size,tracking.current,1.3f,stamp/1000000,edges,k);
+                            observations++;
+                            if(room.assisted>=4)withLines++;
+                        }
                         peakWalls=Math.max(peakWalls,room.visible.size());
                     }
+                }else if(tracking.current.tracking&&tracking.weak(stamp/1000000,"blackout")){
+                    NativeVio.destroy(handle);
+                    imu.restart();
+                    tracking.restart(stamp/1000000,"blackout");
+                    handle=NativeVio.open(752,480,90,k);
+                    assert tracking.holding()&&handle!=0;
                 }
                 frames++;
             }
         }finally{NativeVio.destroy(handle);}
+        if(extended){
+            lines.close();
+            System.out.println("Reinitialized frame="+restored+" supported observations="+withLines+"/"+observations);
+            assert restored>=440&&withLines>0&&tracking.generation==1;
+        }
         // Fixed view plus accelerometer impulses used to create 65 cm steps.
         handle=NativeVio.open(752,480,90,new double[]{458.654,457.296,367.215,248.375,0,0,0,0,0});
         try{

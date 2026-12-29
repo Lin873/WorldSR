@@ -29,8 +29,10 @@ final class SpaceView extends GLSurfaceView implements GLSurfaceView.Renderer {
         switch(id){
             case 0:return 1.74f;
             case 61:case 62:return .95f;
-            case 66:return .78f;
-            case 71:case 72:return .49f;
+            case 66:return Supports.TABLE;
+            case 71:return .49f;
+            case 72:return .28f;
+            case 73:case 74:case 75:case 76:case 83:return .06f;
             case 46:case 43:return .25f;
             case 2:case 5:case 7:return 1.34f;
             default:return .55f;
@@ -104,24 +106,30 @@ final class SpaceView extends GLSurfaceView implements GLSurfaceView.Renderer {
     }
     static final int[] faces={0,1,3,0,3,2,4,5,7,4,7,6,0,2,6,0,6,4,1,3,7,1,7,5,2,3,7,2,7,6,0,1,5,0,5,4};
     static final float[] light={.88f,.81f,.79f,.73f,1,.67f};
+    private float lift;
     private void box(float x,float base,float z,float w,float h,float length,int color){
         if(data.remaining()<216)flush(GL_TRIANGLES);
         for(int i=0;i<faces.length;i++){
             int v=faces[i];
-            vertex(x+((v&1)-.5f)*w,base+((v>>1)&1)*h,z+((v>>2)-.5f)*length,color,light[i/6]+(i<24?.055f*(i<12?cosine:sine)*(i/6%2==0?1:-1):0));
+            vertex(x+((v&1)-.5f)*w,base+lift+((v>>1)&1)*h,z+((v>>2)-.5f)*length,color,light[i/6]+(i<24?.055f*(i<12?cosine:sine)*(i/6%2==0?1:-1):0));
         }
     }
     private void model(Target t){
         // Models face local -Z. Convert from forward-relative heading.
         cosine=-(float)Math.cos(t.yaw);
         sine=-(float)Math.sin(t.yaw);
-        ox=t.x;oz=t.z;fade=t.opacity;
+        ox=t.x;oz=t.z;fade=t.opacity;lift=t.baseY;
         int white=0xf9fcff,steel=0xb6c5d6,dark=0x53687c,blue=0x3795ff;
-        float w=t.id==62?1.85f:t.id==66?1.45f:.54f;
+        float w=t.id==62?1.85f:t.id==66?Supports.WIDTH:.54f;
         boolean car=t.id==2||t.id==5||t.id==7;
         float width=car?1.7f:w,length=car?2.82f:t.id==62||t.id==66?.88f:.54f;
+        if(Supports.small(t.id)){
+            boolean wide=t.id==72||t.id==75;
+            box(0,0,0,wide?.39f:.19f,.006f,wide?.246f:.19f,0xc6d4e1);
+        }else{
         box(.04f,0,.06f,width+.16f,.004f,length+.16f,0xeaf0f6);
         box(.02f,.004f,.03f,width+.05f,.005f,length+.05f,0xd5dee8);
+        }
         switch(t.id){
             case 0:
                 box(0,1.47f,0,.23f,.26f,.23f,blue);
@@ -136,8 +144,8 @@ final class SpaceView extends GLSurfaceView implements GLSurfaceView.Renderer {
                 }
                 break;
             case 61:case 66:
-                float h=t.id==61?.42f:.70f;
-                float d=t.id==61?.5f:.86f;
+                float h=t.id==61?.42f:Supports.TABLE-.08f;
+                float d=t.id==61?.5f:Supports.DEPTH;
                 for(int i=-1;i<=1;i+=2)for(int j=-1;j<=1;j+=2)
                     box(i*(w/2-.055f),.01f,j*(d/2-.05f),.055f,h,.055f,steel);
                 box(0,h,0,w,.08f,d,white);
@@ -169,7 +177,18 @@ final class SpaceView extends GLSurfaceView implements GLSurfaceView.Renderer {
                 for(int i=-1;i<=1;i+=2)for(int j=-1;j<=1;j+=2)
                     box(.78f*i,0,j*.91f,.15f,.43f,.46f,dark);
                 break;
-            case 71:case 72:
+            case 72:
+                box(0,.006f,0,.37f,.021f,.235f,steel);
+                box(0,.027f,.024f,.318f,.004f,.099f,dark);
+                box(0,.027f,-.065f,.115f,.002f,.058f,0x8398ae);
+                box(0,.023f,.108f,.37f,.244f,.017f,0x344859);
+                box(0,.04f,.097f,.343f,.209f,.006f,0x4799e4);
+                break;
+            case 73:case 74:case 76:box(0,.006f,0,.086f,.03f,.151f,dark);break;
+            case 75:box(0,.006f,0,.38f,.035f,.14f,steel);break;
+            case 83:box(0,.006f,0,.17f,.043f,.22f,blue);break;
+            case 45:case 50:box(0,.006f,0,.16f,.135f,.16f,white);break;
+            case 71:
                 box(0,.01f,0,.64f,.04f,.4f,steel);
                 box(0,.05f,.16f,.64f,.42f,.05f,dark);break;
             case 43:case 46:box(0,.01f,0,.14f,.23f,.14f,white);break;
@@ -304,6 +323,7 @@ final class SpaceView extends GLSurfaceView implements GLSurfaceView.Renderer {
         flush(GL_TRIANGLES);
         walker(current.path);
         for(Target t:current.objects)if(t.z>-.85f)model(t);
+        lift=0;
         flush(GL_TRIANGLES);
     }
 }

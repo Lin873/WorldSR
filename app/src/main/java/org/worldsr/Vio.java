@@ -12,13 +12,16 @@ import static android.hardware.camera2.CameraCharacteristics.*;
 final class Vio {
     final ImuBuffer imu=new ImuBuffer();
     private final double[] k=new double[9],result=new double[610];
-    private int w,h,angle,frames,fps,misses,ignored,features;
+    private int w,h,angle,frames,fps,features;
     private long handle,start,lastFrame;
     private boolean calibrated,rawLens,enabled;
-    private Navigation nav=new Navigation();
-    final Boundaries room=new Boundaries();
+    final Tracking track=new Tracking();
+    Boundaries room=new Boundaries();
+    private LineDetector detector;
+    private Structure lines=Structure.NONE;
+    private boolean lineError;
+    private long lineStamp;
     String state="等待传感器";
-    boolean lost;
     private long lastReport;
     private int received,timed;
     private boolean realtimeClock;
@@ -34,7 +37,9 @@ final class Vio {
                 "至定位输出 "+age+"  ·  曝光校时 "+Math.round(100f*timed/received)+"%\n"+
                 (calibrated?"系统内参":"估算内参")+"  ·  "+(rawLens?"应用去畸变":"系统镜头处理")+
                 String.format(Locale.US,"\nfx %.1f   fy %.1f   cx %.1f   cy %.1f",k[0],k[1],k[2],k[3])+
-                "\n相机与 IMU 外参按安装方向近似";
+                "\n相机与 IMU 外参按安装方向近似"+
+                "\n"+(lineError?"直线检测不可用":"长线 "+lines.count()+" 条   关联地标 "+room.assisted+" 个")+
+                "\n\n"+track.log();
     }
     void configure(SingleCamera lens,CameraCharacteristics info,CameraCharacteristics logical,
                    boolean realtime,boolean sensors){
@@ -83,29 +88,40 @@ final class Vio {
         if(os!=null)for(int v:os)if(v==LENS_OPTICAL_STABILIZATION_MODE_OFF)
             request.set(CaptureRequest.LENS_OPTICAL_STABILIZATION_MODE,v);
     }
-    private void interrupt(String reason){
-        close();
-        imu.restart();lastFrame=0;misses=0;
-        if(nav.tracking){
-            lost=true;enabled=false;
-            state=reason+" · 已冻结，请重置";
-        }else{
-            nav=new Navigation();
-            state=reason+" · 重新初始化";
+    private void interrupt(long ms,String reason){
+        if(handle!=0){NativeVio.destroy(handle);handle=0;}
+        imu.restart();lastFrame=0;
+        track.restart(ms,reason);
+        state="自动重建 · 缓慢横移";
+    }
+    private void weak(long ms,String reason){
+        state=track.rebuilding()?"自动重建 · 缓慢横移":reason+" · 等待恢复";
+        if(track.weak(ms,reason))interrupt(ms,reason);
+    }
+    private void detect(Image.Plane y,long stamp){
+        if(lineError||lineStamp==stamp)return;
+        try{
+            if(detector==null)detector=new LineDetector();
+            lines=detector.detect(y.getBuffer(),y.getRowStride(),w,h);
+            lineStamp=stamp;
+        }catch(RuntimeException|LinkageError error){
+            lineError=true;lines=Structure.NONE;
         }
     }
+    float[] overlay(Image image,long stamp){
+        if(enabled)detect(image.getPlanes()[0],stamp);
+        return lines.portrait(w,h,angle);
+    }
     Pose process(Image image,long stamp,Pose attitude,int cm){
-        if(!enabled)return nav.apply(attitude);
-        if(lastFrame!=0&&stamp-lastFrame>240_000_000L)interrupt("图像中断");
-        if(!enabled)return nav.apply(attitude);
+        if(!enabled)return track.published().apply(attitude);
+        long ms=stamp/1000000;
+        if(lastFrame!=0&&stamp-lastFrame>285_000_000L)interrupt(ms,"图像中断");
         int n=imu.read(stamp);
-        if(n<0){interrupt("惯性断流");return nav.apply(attitude);}
+        if(n<0){interrupt(ms,"惯性断流");return track.published().apply(attitude);}
         if(n==0){
-            if(nav.tracking)state="等待同步 · 暂停";
-            if(++ignored>5)interrupt("等待同步");
-            return nav.apply(attitude);
+            weak(ms,"等待同步");
+            return track.published().apply(attitude);
         }
-        ignored=0;
         try{
             if(handle==0)handle=NativeVio.open(w,h,angle,k);
             Image.Plane plane=image.getPlanes()[0];
@@ -119,22 +135,28 @@ final class Vio {
                 fps=(int)Math.round(frames*1e9/(stamp-start));frames=0;start=stamp;
             }
             features=(int)result[0];
-            if(used<0)interrupt("求解异常");
-            else if(used>0&&nav.accept(result,stamp/1000000,attitude)){
-                misses=0;
-                state=nav.tracking?"跟踪":"稳定中";
-                if(nav.tracking)room.observe(result,used,nav,cm*.01f,stamp/1000000);
-            }else if(nav.tracking||features>0){
-                state="观测不足 · 暂停";
-                if(++misses>=4)interrupt("跟踪丢失");
-            }else state="缓慢横移初始化";
-        }catch(RuntimeException|LinkageError failure){interrupt("定位异常");enabled=false;}
-        return nav.apply(attitude);
+            int generation=track.generation;
+            if(used<0)interrupt(ms,"求解异常");
+            else if(used>0&&track.accept(result,ms,attitude,imu.quiet(n))){
+                if(generation!=track.generation)room=new Boundaries();
+                state=track.active()?(track.stationary?"静稳":"跟踪"):track.rebuilding()?"自动重建":"稳定中";
+                if(track.active()&&room.due(ms)){
+                    detect(plane,stamp);
+                    room.observe(result,used,track.current,cm*.01f,ms,lines,k);
+                }
+            }else if(track.current.tracking||used>0){
+                weak(ms,used==0?"特征不足":"位姿异常");
+            }else state=track.rebuilding()?"自动重建 · 缓慢横移":"缓慢横移初始化";
+        }catch(RuntimeException failure){interrupt(ms,"定位异常");}
+        catch(LinkageError failure){enabled=false;state="定位库不可用";}
+        return track.published().apply(attitude);
     }
     String status(){
         return !enabled?state:state+"  ·  "+fps+" Hz  ·  "+features+" 点"+(calibrated?"":"  ·  估焦");
     }
-    float height(){return nav.tracking?nav.height:0;}
-    boolean tracking(){return nav.tracking&&!lost&&misses==0&&ignored==0;}
-    void close(){if(handle!=0){NativeVio.destroy(handle);handle=0;}}
+    float height(){return track.published().tracking?track.published().height:0;}
+    void close(){
+        if(handle!=0){NativeVio.destroy(handle);handle=0;}
+        if(detector!=null)detector.close();
+    }
 }

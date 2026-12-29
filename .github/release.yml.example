@@ -19,7 +19,8 @@ jobs:
       - name: Check version and projection
         run: |
           [[ "$GITHUB_REF_NAME" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
-          javac -encoding UTF-8 -d build/check app/src/main/java/org/worldsr/Target.java app/src/main/java/org/worldsr/Tracker.java app/src/main/java/org/worldsr/Pose.java app/src/main/java/org/worldsr/Motion.java app/src/main/java/org/worldsr/Viewpoint.java app/src/main/java/org/worldsr/ImuBuffer.java app/src/main/java/org/worldsr/Navigation.java app/src/main/java/org/worldsr/Boundaries.java tests/WalkingTest.java app/src/main/java/org/worldsr/FrameStats.java app/src/main/java/org/worldsr/Latest.java app/src/main/java/org/worldsr/LensChoice.java app/src/main/java/org/worldsr/RangeFusion.java tests/FusionTest.java tests/LensChoiceTest.java tests/ProjectionTest.java tests/LatestTest.java
+          javac -encoding UTF-8 -d build/check app/src/main/java/org/worldsr/{Target,Tracker,Supports,Pose,Motion,Viewpoint,ImuBuffer,Navigation,Tracking,Structure,Boundaries,FrameStats,Latest,LensChoice,RangeFusion}.java tests/{WalkingTest,RoomTest,FusionTest,LensChoiceTest,ProjectionTest,LatestTest}.java
+          java -ea -cp build/check org.worldsr.RoomTest
           java -ea -cp build/check org.worldsr.ProjectionTest
           java -ea -cp build/check org.worldsr.WalkingTest
           java -ea -cp build/check org.worldsr.LatestTest

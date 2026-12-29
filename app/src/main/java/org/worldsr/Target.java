@@ -6,7 +6,8 @@ final class Target {
     final int id;
     final float l,t,r,b,score;
     float x,z,bearing,elevation;
-    int trackId;
+    int trackId,supportId;
+    float baseY;
     boolean stereo;
     float monoRange;
     float yaw,confidence; // yaw from camera forward, positive to the right
@@ -16,6 +17,7 @@ final class Target {
         this.id=id; this.l=l; this.t=t; this.r=r; this.b=b; this.score=score;
         // Nominal visible heights in metres. All image units normalized by long edge.
         float h=id==0?1.7f:id==46?.11f:id==43?.24f:id==72?.25f:id==76?.15f:
+                id==73?.065f:id==74?.14f:id==75?.14f:id==83?.20f:id==45?.18f:id==50?.12f:
                 id==2?1.5f:id==66?.75f:id==61||id==62?.9f:.55f;
         this.focal=focal;
         nominal=h;
@@ -57,6 +59,7 @@ final class Target {
     Target snapshot(float alpha){
         Target copy=new Target(this);
         copy.stereo=stereo && alpha==1;
+        copy.baseY=baseY;copy.supportId=supportId;
         copy.trackId=trackId; copy.opacity=alpha;
         copy.x=x; copy.z=z;
         return copy;
