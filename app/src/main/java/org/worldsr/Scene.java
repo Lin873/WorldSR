@@ -21,7 +21,22 @@ final class Scene extends View {
         input=a;second=b;status=stats;invalidate();
     }
     @Override public boolean onTouchEvent(android.view.MotionEvent event){
-        if(!arrows||dual||raw)return false;
+        if(dual||raw)return false;
+        float u=getWidth()/390f;
+        if(!demo&&!navigation.isEmpty()&&event.getX()<282*u&&event.getY()>=78*u&&event.getY()<=145*u){
+            if(event.getAction()==android.view.MotionEvent.ACTION_UP){
+                String summary=lens+"\n"+details+String.format(Locale.US,
+                        "\n\nX %+.2f    Z %+.2f    高差 %+.2f m\n候选立面 %d 段",position.x,position.z,rise,walls.size());
+                new android.app.AlertDialog.Builder(getContext()).setTitle("空间定位 · 诊断快照")
+                        .setMessage(summary).setPositiveButton("关闭",null)
+                        .setNeutralButton("复制数据",(d,i)->{
+                            android.content.ClipboardManager cb=getContext().getSystemService(android.content.ClipboardManager.class);
+                            cb.setPrimaryClip(android.content.ClipData.newPlainText("WorldSR",summary));
+                        }).show();
+            }
+            return true;
+        }
+        if(!arrows)return false;
         if(event.getAction()==android.view.MotionEvent.ACTION_UP){
             float unit=getWidth()/390f;
             for(Map.Entry<RectF,Target> hit:labelsHit.entrySet()){
@@ -31,7 +46,7 @@ final class Scene extends View {
                     Target rotated=obj.snapshot(1);
                     rotated.yaw=Tracker.wrap(obj.yaw+Math.PI/4);
                     targets.set(targets.indexOf(obj),rotated);
-                    space.show(targets,path,view);invalidate();
+                    space.show(targets,path,view,walls);invalidate();
                 }else ((Main)getContext()).correct(obj.trackId);
                 break;
             }
@@ -98,8 +113,25 @@ final class Scene extends View {
     private Viewpoint.Follow follow=new Viewpoint.Follow();
     private Viewpoint view=new Viewpoint(Pose.HOME,Pose.HOME,SpaceView.F,0);
     private Motion motion;
-    private int steps;
-    private boolean visual,scheduled;
+    private List<Boundaries.Wall> walls=Collections.emptyList();
+    String details="";
+    private String navigation="";
+    private boolean active,scheduled;
+    private float rise;
+    void located(Pose pose,Motion sensors,String state,float dy,boolean valid,List<Boundaries.Wall> edges){
+        motion=sensors;oriented=pose.oriented;navigation=state;active=valid;rise=dy;walls=edges;
+        if(active){
+            Pose tail=path.isEmpty()?Pose.HOME:path.get(path.size()-1);
+            if(Math.hypot(pose.x-tail.x,pose.z-tail.z)>.22){
+                List<Pose> next=new ArrayList<>(path);
+                if(next.size()>=140)next.remove(0);
+                next.add(pose);path=next;
+            }
+        }
+        position=pose;
+        if(!raw)render(false);
+        invalidate();
+    }
     private final Runnable animate=()->{
         scheduled=false;
         if(!raw&&!dual&&!demo&&motion!=null&&isAttachedToWindow())render(false);
@@ -107,7 +139,7 @@ final class Scene extends View {
     private void render(boolean fresh){
         long now=android.os.SystemClock.elapsedRealtime();
         if(!scheduled){scheduled=true;postOnAnimation(animate);}
-        Viewpoint next=follow.tick(now,position,motion.at(now),space.zoom);
+        Viewpoint next=follow.tick(now,position,motion.live(now),space.zoom);
         if(!fresh&&Math.abs(next.camera.yaw-view.camera.yaw)<.0015f&&
                 Math.abs(next.camera.pitch-view.camera.pitch)<.0015f&&
                 Math.abs(next.actor.yaw-view.actor.yaw)<.002f&&
@@ -117,7 +149,7 @@ final class Scene extends View {
         targets=new ArrayList<>(world.size());
         for(Target obj:world)targets.add(view.camera.local(obj));
         targets.sort((a,b)->Float.compare(b.z,a.z));
-        space.show(targets,path,view);
+        space.show(targets,path,view,walls);
         invalidate();
     }
     void message(String s){message(s,false);}
@@ -125,21 +157,15 @@ final class Scene extends View {
         fusionInfo="";lens="";since=0;frames=shown=0;lastShown=null;status=s;
         targets=new ArrayList<>();world=Collections.emptyList();
         if(!keepPosition){
-            path=Collections.emptyList();position=Pose.HOME;steps=0;
+            path=Collections.emptyList();position=Pose.HOME;navigation="";walls=Collections.emptyList();active=false;
             follow=new Viewpoint.Follow();oriented=false;
             view=new Viewpoint(Pose.HOME,Pose.HOME,SpaceView.F,0);
         }
-        motion=null;space.show(targets,path,view);
+        motion=null;space.show(targets,path,view,walls);
         input=second=null;labelsHit.clear();invalidate();
     }
-    void update(List<Target> list,Bitmap image,long ms,Pose pose,int cm,Motion sensors,int count,boolean aided){
-        oriented=pose.oriented;motion=sensors;visual=aided;
-        if(count!=steps){
-            ArrayList<Pose> next=new ArrayList<>(path);
-            if(next.size()>=48)next.remove(0);
-            next.add(position);path=next;steps=count;
-        }
-        position=pose;
+    void update(List<Target> list,Bitmap image,long ms,Pose pose,int cm,Motion sensors){
+        oriented=pose.oriented;motion=sensors;
         if(raw)targets=new ArrayList<>(list);
         else {world=list;render(true);}
         input=image;
@@ -155,7 +181,7 @@ final class Scene extends View {
             Target obj=new Target((int)row[0],0,0,1,1,1,1);
             obj.yaw=new float[]{2.65f,-1.25f,.4f,-2.35f}[targets.size()];obj.x=row[1];obj.z=row[2];targets.add(obj);
         }
-        space.show(targets,path,view);status="模拟数据";invalidate();
+        space.show(targets,path,view,walls);status="模拟数据";invalidate();
     }
     void text(Canvas c,String s,float x,float y,float size,int color,boolean center){
         p.setColor(color);p.setTextSize(size);p.setTextAlign(center?Paint.Align.CENTER:Paint.Align.LEFT);
@@ -178,6 +204,15 @@ final class Scene extends View {
         p.setStyle(Paint.Style.STROKE);p.setStrokeWidth(1);
         p.setColor(0xffd5dee9);c.drawCircle(331,114,40,p);c.drawCircle(331,114,20,p);
         p.setStyle(Paint.Style.FILL);
+        c.save();
+        Path clip=new Path();clip.addCircle(331,114,39,Path.Direction.CW);c.clipPath(clip);
+        p.setColor(0xff29828e);p.setStrokeWidth(1.6f);
+        for(Boundaries.Wall wall:walls){
+            float x=331+6*(wall.x-view.actor.x),y=114-6*(wall.z-view.actor.z);
+            float dx=(float)Math.cos(wall.angle)*3*wall.length,dy=(float)Math.sin(wall.angle)*3*wall.length;
+            c.drawLine(x-dx,y-dy,x+dx,y+dy,p);
+        }
+        c.restore();
         for(Pose step:path)dot(c,step.x,step.z,0xff82b5eb,1.6f);
         for(Target t:world)dot(c,t.x,t.z,t.opacity<1?muted:ink,3);
         c.save();c.rotate((float)Math.toDegrees(view.actor.yaw),331,114);
@@ -210,7 +245,7 @@ final class Scene extends View {
                 if(!overlap)break;
                 box.offset(0,-24);
             }
-            if(overlap||box.top<(demo?75:fusionInfo.isEmpty()?108:137))continue;
+            if(overlap||box.top<(demo?75:navigation.isEmpty()?111:149))continue;
             labelsHit.put(box,t);
             occupied.add(box);
             p.setColor(0xeaffffff);c.drawRoundRect(box,11,11,p);
@@ -226,12 +261,15 @@ final class Scene extends View {
         if(!raw){
             labels(c);
             if(oriented && !demo)radar(c);
-            if(!demo&&oriented){
-                p.setColor(0xeeffffff);
-                c.drawRoundRect(19,78,278,105,13,13,p);
-                String source=steps==0?"等待步伐":visual?"步伐 + 光流":"按朝向推算";
-                text(c,String.format(Locale.CHINA,"%d 步  ·  距起点 %.1f m  ·  %s",
-                        steps,Math.hypot(view.actor.x,view.actor.z),source),148,96,13,blue,true);
+            if(!demo&&!navigation.isEmpty()){
+                p.setColor(0xf2ffffff);
+                c.drawRoundRect(18,78,280,143,13,13,p);
+                text(c,navigation,141,97,12,active?0xff00735d:0xffab5808,true);
+                text(c,"›",266,99,18,muted,true);
+                text(c,String.format(Locale.US,"X %+.2f    Z %+.2f    高差 %+.2f m",
+                        position.x,position.z,rise),149,116,12,ink,true);
+                text(c,String.format(Locale.US,"距起点 %.2f m    朝向 %+.0f°    边界 %d",
+                        Math.hypot(position.x,position.z),Math.toDegrees(view.actor.yaw),walls.size()),149,134,12,muted,true);
             }
         }else if(input!=null){
             float top=(height-390)/2;
@@ -252,20 +290,20 @@ final class Scene extends View {
         }
         p.setFakeBoldText(true);
         text(c,"WorldSR",22,42,26,ink,false);p.setFakeBoldText(false);
-        String viewName=raw?"相机识别":oriented?"第三人称 · 空间行走":"第三人称 · 短时跟踪";
+        String viewName=raw?"相机识别":oriented?"第三人称 · 空间定位":"第三人称 · 短时跟踪";
         text(c,demo?"演示场景":viewName+(lens.isEmpty()?"":"  /  "+lens),23,66,13,muted,false);
         p.setColor(demo?0xffff9e30:blue);c.drawCircle(290,36,4,p);
         int live=0;
         for(Target t:targets)if(t.opacity==1)live++;
         text(c,live+" 个目标",303,41,14,ink,false);
-        if(targets.isEmpty() && status.endsWith("ms"))text(c,"请将后摄对准人、椅子或沙发",195,165,15,muted,true);
+        if(targets.isEmpty() && status.endsWith("ms") && (active||raw))text(c,"请将后摄对准人、椅子或沙发",195,165,15,muted,true);
         if(!fusionInfo.isEmpty()){
             p.setColor(0xf0ffffff);
-            float top=raw||!oriented?79:109;
+            float top=79;
             c.drawRoundRect(20,top,278,top+26,13,13,p);
             text(c,fusionInfo,149,top+18,13,0xff00735d,true);
         }
         text(c,status,195,height-43,14,ink,true);
-        text(c,raw&&!fusionInfo.isEmpty()?"绿色框  ·  单目 → 融合后的前向距离":arrows&&!raw?"点标签转 45°  ·  蓝色为运动估计，灰色为参考":demo?"示例布局 · 相机已关闭":raw?"本地识别  /  置信度 ≥ 42%":oriented?"每格 1 米  ·  淡色为记忆  ·  高度内可调步长":"等待方向传感器  ·  暂停步行定位",195,height-19,12,muted,true);
+        text(c,raw&&!fusionInfo.isEmpty()?"绿色框  ·  单目 → 融合后的前向距离":arrows&&!raw?"点标签转 45°  ·  蓝色为运动估计，灰色为参考":demo?"示例布局 · 相机已关闭":raw?"本地识别  /  置信度 ≥ 42%":!fusionInfo.isEmpty()?"双目测距  ·  仅转向，暂停位移":active?"每格 1 米  ·  青色为候选立面  ·  淡色为记忆":"对准有纹理的场景，缓慢横移  ·  点左上卡片看诊断",195,height-19,12,muted,true);
     }
 }

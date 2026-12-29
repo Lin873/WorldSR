@@ -3,11 +3,10 @@ package org.worldsr;
 import java.util.*;
 
 public class WalkingTest {
-    private static void sample(Motion m,long ms,double yaw,double pitch,double accel){
+    private static void sample(Motion m,long ms,double yaw,double pitch){
         float c=(float)Math.cos(yaw),s=(float)Math.sin(yaw);
         float up=(float)Math.cos(pitch),down=(float)Math.sin(pitch);
         m.rotation(ms,new float[]{c,s*down,-s*up,-s,c*down,-c*up,0,up,down});
-        m.acceleration(ms,0,up*(float)accel,down*(float)accel);
     }
     private static void close(double a,double b){
         assert Math.abs(a-b)<.001:a+" vs "+b;
@@ -20,39 +19,18 @@ public class WalkingTest {
     }
     public static void main(String[] args){
         Motion m=new Motion();
-        Pose p=null;
         for(int i=0;i<=3000;i+=20){
-            sample(m,i,Math.PI*i/3000.,.7*Math.sin(.002*i),9.81+.18*Math.sin(.03*i));
-            p=m.advance(m.at(i),i,new float[]{.02f,0},.65f);
+            sample(m,i,Math.PI*i/3000.,.7*Math.sin(.002*i));
+            close(m.at(i).x,0);close(m.at(i).z,0);
         }
-        close(m.count,0);close(p.x,0);close(p.z,0);
         close(m.at(2890).yaw,Math.PI*2890/3000.);
-        sample(m,3020,Math.PI+.03,.4,9.81);
+        sample(m,3020,Math.PI+.03,.4);
         close(Math.abs(m.at(3010).yaw),Math.PI-.015);
-        sample(m,3040,1,1.56,9.81);
+        sample(m,3040,1,1.56);
         close(m.at(3040).yaw,m.at(3020).yaw);
         assert !m.at(4000).oriented;
-        m=new Motion();
-        for(int i=0;i<5700;i+=20){
-            double yaw=Math.PI*.5*Math.max(0,Math.min(1,(i-2500)/600.));
-            double wave=i>=500&&i<2500||i>=3100&&i<5100?1.7*Math.sin(2*Math.PI*i/500.):0;
-            sample(m,i,yaw,.35,9.81+wave);
-            if(i%100==0)p=m.advance(m.at(i),i,null,.65f);
-        }
-        assert m.count==8:m.count;
-        close(p.x,2.6);close(p.z,2.6);
-        m=new Motion();
-        for(int i=0;i<=1000;i+=20){
-            sample(m,i,0,0,9.81+(i>=500?1.6*Math.sin(2*Math.PI*i/500.):0));
-            if(i%100==0)p=m.advance(m.at(i),i,i>500?new float[]{-.11f,0}:null,.65f);
-        }
-        assert m.count==1&&m.visual;
-        for(int i=1020;i<=1600;i+=20){
-            sample(m,i,0,0,9.81+1.6*Math.sin(2*Math.PI*i/500.));
-            if(i%100==0)m.advance(m.at(i),i,new float[]{0,0},.65f);
-        }
-        assert m.count==1:"stationary camera bump";
-        close(p.x,-.65);close(p.z,0);
+        testImu();
+        testMap();
         Tracker tracker=new Tracker();
         Pose start=new Pose(0,0,0,.23f,0,true);
         for(int i=0;i<4;i++)tracker.map(observation(start,1,4),100*i,start,true);
@@ -75,6 +53,60 @@ public class WalkingTest {
         Viewpoint tilted=follow.tick(280,walked,down,.56f);
         assert tilted.screenY(0,4)<initial.screenY(0,4);
         close(tilted.screenY(0,0),Viewpoint.PIVOT);
-        System.out.println("Stationary pan/tilt, exposure interpolation, 8-step L route, sidestep, map and chase camera OK");
+        System.out.println("Stationary pan/tilt, exposure interpolation, IMU timing, VIO loss, vertical planes, map and chase camera OK");
+    }
+
+    static void testImu(){
+        ImuBuffer b=new ImuBuffer();
+        for(int i=10;i<=90;i+=5){
+            b.add(false,i*1000000L,i,0,9.81f);
+            b.add(true,(i+2)*1000000L,0,0,.1f);
+        }
+        int n=b.read(30000000);
+        assert n==5;
+        close(b.rows[4],12);
+        close(b.rows[(n-1)*7+4],32);
+        assert b.read(30000000)==0;
+        assert b.read(50000000)==4;
+        assert b.read(90000000)==0;
+        for(int i=170;i<=200;i+=5){
+            b.add(false,i*1000000L,0,0,10);
+            b.add(true,i*1000000L,0,0,0);
+        }
+        assert b.read(180000000)==-1;
+    }
+    static void testMap(){
+        Navigation nav=new Navigation();
+        Pose start=new Pose(0,0,0,0,0,true);
+        double[] data=new double[10+3*36];
+        data[0]=50;data[5]=1;
+        for(int i=0;i<10;i++){
+            data[1]=i*.05;
+            assert nav.accept(data,50*i,start);
+        }
+        close(nav.apply(start).x,.45);
+        data[0]=0;data[1]=.9;
+        assert !nav.accept(data,500,start);
+        data[0]=90;data[1]=1.1;
+        assert !nav.accept(data,500,start);
+        close(nav.apply(start).x,.45);
+        data[1]=Double.NaN;
+        assert !nav.accept(data,550,start);
+        Boundaries room=new Boundaries();
+        for(int i=0;i<36;i++){
+            data[10+i*3]=(i%9)*.24;
+            data[11+i*3]=2;
+            data[12+i*3]=-1.1+(i/9)*.56;
+        }
+        for(int i=1;i<=3;i++){
+            nav.x=i*.11f;
+            room.observe(data,data.length,nav,1.3f,300*i);
+            if(i<3)assert room.visible.isEmpty();
+        }
+        assert room.visible.size()==1;
+        close(room.visible.get(0).z,2);
+        for(int i=0;i<36;i++)data[12+3*i]=-.4;
+        for(int i=0;i<5;i++)room.observe(data,data.length,nav,1.3f,23000+i*300);
+        assert room.visible.isEmpty();
     }
 }

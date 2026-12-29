@@ -20,17 +20,7 @@ import java.util.*;
 public class Main extends Activity {
     Scene scene;
     SpaceView space;
-    volatile int lensCm,strideCm;
-    void stride(){
-        String[] choices=new String[13];
-        for(int i=0;i<choices.length;i++)choices[i]=(35+5*i)+" cm";
-        new android.app.AlertDialog.Builder(this).setTitle("每步距离  ·  可用 10 步总长除以 10")
-            .setSingleChoiceItems(choices,(strideCm-35)/5,(d,i)->{
-                strideCm=35+5*i;
-                getPreferences(MODE_PRIVATE).edit().putInt("strideCm",strideCm).apply();
-                d.dismiss();
-            }).setNegativeButton("取消",null).show();
-    }
+    volatile int lensCm;
     void calibrate(){
         android.app.AlertDialog.Builder dialog=new android.app.AlertDialog.Builder(this);
         String[] choices=new String[17];
@@ -41,7 +31,7 @@ public class Main extends Activity {
             getPreferences(MODE_PRIVATE).edit().putInt("lensCm",lensCm).apply();
             d.dismiss();
         });
-        dialog.setNeutralButton("设置步长",(d,i)->stride()).setNegativeButton("取消",null).show();
+        dialog.setNegativeButton("取消",null).show();
     }
     CameraRun run;
     boolean resumed,asked;
@@ -101,7 +91,6 @@ public class Main extends Activity {
             return insets;
         });
         preferWide=getPreferences(MODE_PRIVATE).getBoolean("wideSingle",true);
-        strideCm=getPreferences(MODE_PRIVATE).getInt("strideCm",65);
         lensCm=getPreferences(MODE_PRIVATE).getInt("lensCm",130);
         space=new SpaceView(this);
         scene=new Scene(this,space);
@@ -219,14 +208,13 @@ public class Main extends Activity {
         boolean rawView(){return scene.raw;}
         void showFusion(List<Target> objects,Bitmap frame,boolean raw,long arrival,
                         Pose pose,int cm,String reason){
-            int steps=motion.count;
-            boolean visual=motion.visual;
+
             screen.replace(()->{
                 if(run!=this||scene.raw!=raw)return;
                 scene.lens="双目融合 · ID 4";
                 space.zoom=.56f;
                 scene.update(objects,frame,(SystemClock.elapsedRealtimeNanos()-arrival)/1000000,
-                        pose,cm,motion,steps,visual);
+                        pose,cm,motion);
                 int used=0;
                 for(Target t:objects)if(t.stereo)used++;
                 scene.fusionInfo=used>0?"双目修正 "+used+" 个  ·  绿色标记":"单目估距 · "+reason;
@@ -251,16 +239,29 @@ public class Main extends Activity {
         final Tracker tracker=new Tracker();
         final SensorManager sensors=getSystemService(SensorManager.class);
         final Motion motion=new Motion();
-        final FloorFlow flow=new FloorFlow();
+        final Vio vio=new Vio();
+        final HandlerThread sensorsThread=new HandlerThread("Inertial");
+        final HandlerThread detectorThread=new HandlerThread("Recognition");
+        Handler inference;
+        volatile boolean detecting;
+        long lastDetect;
+        CameraCharacteristics logicalInfo;
+        final Map<Long,Long> midpoints=new LinkedHashMap<>();
+        final CameraCaptureSession.CaptureCallback timing=new CameraCaptureSession.CaptureCallback(){
+            @Override public void onCaptureCompleted(CameraCaptureSession s,CaptureRequest request,TotalCaptureResult result){
+                Long stamp=result.get(CaptureResult.SENSOR_TIMESTAMP);
+                Long duration=result.get(CaptureResult.SENSOR_EXPOSURE_TIME);
+                Long skew=result.get(CaptureResult.SENSOR_ROLLING_SHUTTER_SKEW);
+                if(stamp==null||duration==null)return;
+                midpoints.put(stamp,stamp+(duration+(skew==null?0:skew))/2);
+                if(midpoints.size()>12)midpoints.remove(midpoints.keySet().iterator().next());
+            }
+        };
         boolean realtime;
         long exposure(long stamp,long received){
             // Only REALTIME cameras share the Android sensor time base.
             return (realtime&&stamp>0&&stamp<=received&&received-stamp<1800000000L?
                     stamp:received)/1000000;
-        }
-        Pose locate(Pose attitude,long ms,List<Target> boxes,float f,int cm){
-            float[] delta=flow.measure(detector.pixels,boxes,attitude,cm*.01f,f,ms);
-            return motion.advance(attitude,ms,delta,strideCm*.01f);
         }
         final float[] rotation=new float[9];
         final SensorEventListener gravity=new SensorEventListener(){
@@ -268,8 +269,9 @@ public class Main extends Activity {
             public void onSensorChanged(SensorEvent e){
                 if(closed)return;
                 long ms=e.timestamp/1000000;
-                if(e.sensor.getType()==Sensor.TYPE_ACCELEROMETER){
-                    motion.acceleration(ms,e.values[0],e.values[1],e.values[2]);
+                int type=e.sensor.getType();
+                if(type==Sensor.TYPE_ACCELEROMETER||type==Sensor.TYPE_GYROSCOPE){
+                    vio.imu.add(type==Sensor.TYPE_GYROSCOPE,e.timestamp,e.values[0],e.values[1],e.values[2]);
                 }else{
                     SensorManager.getRotationMatrixFromVector(rotation,e.values);
                     motion.rotation(ms,rotation);
@@ -281,17 +283,27 @@ public class Main extends Activity {
             try{
                 if(dual!=null&&!fusing){dual.open(getSystemService(CameraManager.class));return;}
                 detector=new Detector(Main.this);
+                sensorsThread.start();
+                Handler events=new Handler(sensorsThread.getLooper());
                 Sensor sensor=sensors.getDefaultSensor(Sensor.TYPE_ACCELEROMETER);
-                if(sensor!=null)sensors.registerListener(gravity,sensor,SensorManager.SENSOR_DELAY_GAME);
+                Sensor gyro=sensors.getDefaultSensor(Sensor.TYPE_GYROSCOPE);
+                boolean ready=!fusing&&sensor!=null&&gyro!=null&&
+                        sensors.registerListener(gravity,sensor,5000,events)&&
+                        sensors.registerListener(gravity,gyro,5000,events);
                 Sensor heading=sensors.getDefaultSensor(Sensor.TYPE_GAME_ROTATION_VECTOR);
                 if(heading==null)heading=sensors.getDefaultSensor(Sensor.TYPE_ROTATION_VECTOR);
-                if(heading!=null)sensors.registerListener(gravity,heading,SensorManager.SENSOR_DELAY_GAME);
+                ready=heading!=null&&sensors.registerListener(gravity,heading,10000,events)&&ready;
                 CameraManager manager=getSystemService(CameraManager.class);
                 if(fusing){dual.open(manager);return;}
                 lens=SingleCamera.select(manager,tryWide);
                 if(lens==null){fail("未找到后置相机");return;}
+                logicalInfo=manager.getCameraCharacteristics(lens.logical);
                 realtime=Integer.valueOf(CameraCharacteristics.SENSOR_INFO_TIMESTAMP_SOURCE_REALTIME)
-                        .equals(manager.getCameraCharacteristics(lens.logical).get(CameraCharacteristics.SENSOR_INFO_TIMESTAMP_SOURCE));
+                        .equals(logicalInfo.get(CameraCharacteristics.SENSOR_INFO_TIMESTAMP_SOURCE));
+                vio.configure(lens,lens.physical==null?logicalInfo:manager.getCameraCharacteristics(lens.physical),
+                        logicalInfo,realtime,ready);
+                detectorThread.start();
+                inference=new Handler(detectorThread.getLooper());
                 angle=lens.angle;
                 focal=lens.focal;
                 reader=ImageReader.newInstance(lens.size.getWidth(),lens.size.getHeight(),ImageFormat.YUV_420_888,3);
@@ -306,28 +318,49 @@ public class Main extends Activity {
             if(closed)return;
             try(Image image=source.acquireLatestImage()){
                 long now=SystemClock.elapsedRealtime();
-                if(image==null||now-last<80)return;
+                if(image==null||now-last<24)return;
                 last=now;
-                long ms=exposure(image.getTimestamp(),SystemClock.elapsedRealtimeNanos());
+                long stamp=midpoints.getOrDefault(image.getTimestamp(),image.getTimestamp());
+                long ms=exposure(stamp,SystemClock.elapsedRealtimeNanos());
                 Pose attitude=motion.at(ms);
                 int cm=lensCm;
-                List<Target> boxes=detector.detect(image,angle,focal);
-                Pose pose=locate(attitude,ms,boxes,focal,cm);
-                int steps=motion.count;
-                boolean visual=motion.visual;
-                for(Target a:boxes)a.project(pose.pitch,cm*.01f);
-                List<Target> targets=tracker.map(boxes,ms,pose,pose.oriented);
-                boolean raw=scene.raw;
-                if(raw){
-                    boxes.removeIf(a->a.score<Tracker.ENTER);
-                }
-                long cost=SystemClock.elapsedRealtime()-now;
-                Bitmap bitmap=raw?Bitmap.createBitmap(detector.pixels,320,320,Bitmap.Config.ARGB_8888):null;
-                runOnUiThread(()->{if(run==this && raw==scene.raw){
+                Pose pose=vio.process(image,stamp,attitude,cm);
+                motion.correction=Tracker.wrap(pose.yaw-attitude.yaw);
+                vio.report(SystemClock.elapsedRealtimeNanos(),stamp,midpoints.containsKey(image.getTimestamp()));
+                String report=vio.status(),details=vio.details;
+                float rise=vio.height();
+                boolean active=vio.tracking();
+                boolean frozen=vio.lost;
+                List<Boundaries.Wall> walls=vio.room.visible;
+                runOnUiThread(()->{
+                    if(run!=this)return;
                     scene.lens=lens.physical==null?"默认后摄":"超广角 ID "+lens.physical;
                     space.zoom=lens.physical==null?SpaceView.F:.56f;
-                    scene.update(raw?boxes:targets,bitmap,cost,pose,cm,motion,steps,visual);
-                }});
+                    scene.details=details;
+                    scene.located(pose,motion,report,rise,active,walls);
+                });
+                if(detecting||now-lastDetect<85)return;
+                lastDetect=now;
+                Detector.convert(image,angle,detector.rgb,detector.pixels);
+                detecting=true;
+                boolean raw=scene.raw;
+                inference.post(()->{
+                    try{
+                        if(closed)return;
+                        List<Target> boxes=detector.infer(focal);
+                        float h=Math.max(.25f,cm*.01f+rise);
+                        for(Target a:boxes)a.project(pose.pitch,h);
+                        List<Target> targets=frozen?Collections.emptyList():tracker.map(boxes,ms,pose,active);
+                        if(raw)boxes.removeIf(a->a.score<Tracker.ENTER);
+                        Bitmap bitmap=raw?Bitmap.createBitmap(detector.pixels,320,320,Bitmap.Config.ARGB_8888):null;
+                        long cost=SystemClock.elapsedRealtime()-now;
+                        runOnUiThread(()->{
+                            if(run==this&&raw==scene.raw)
+                                scene.update(raw?boxes:targets,bitmap,cost,pose,cm,motion);
+                        });
+                    }catch(Exception e){fail("识别异常 "+e.getClass().getSimpleName());}
+                    finally{detecting=false;}
+                });
             }catch(Exception e){Log.e("WorldSR","Inference",e);fail("推理失败 "+e.getClass().getSimpleName());}
         }
         @Override public void onOpened(CameraDevice device){
@@ -338,10 +371,11 @@ public class Main extends Activity {
                 Surface surface=reader.getSurface();
                 CaptureRequest.Builder builder=device.createCaptureRequest(CameraDevice.TEMPLATE_PREVIEW);
                 builder.addTarget(surface);
+                vio.request(builder,logicalInfo);
                 CameraCaptureSession.StateCallback callback=new CameraCaptureSession.StateCallback(){
                     public void onConfigured(CameraCaptureSession session){
                         if(closed){session.close();return;}
-                        try{session.setRepeatingRequest(builder.build(),null,handler);}
+                        try{session.setRepeatingRequest(builder.build(),timing,handler);}
                         catch(Exception e){fail("无法获取相机画面");}
                     }
                     public void onConfigureFailed(CameraCaptureSession session){fail("相机配置失败");}
@@ -381,10 +415,17 @@ public class Main extends Activity {
         }
         void release(){
             sensors.unregisterListener(gravity);
+            if(sensorsThread.isAlive())sensorsThread.quitSafely();
             if(camera!=null)camera.close();
             if(dual!=null)dual.close();
             if(reader!=null)reader.close();
-            if(dual==null&&detector!=null){flow.close();detector.engine.close();}
+            if(dual==null&&detector!=null){
+                vio.close();
+                if(inference!=null){
+                    inference.post(()->detector.engine.close());
+                    detectorThread.quitSafely();
+                }else detector.engine.close();
+            }
             if(afterClose!=null)scene.postDelayed(afterClose,300);
             thread.quitSafely();
         }

@@ -17,12 +17,14 @@ final class SpaceView extends GLSurfaceView implements GLSurfaceView.Renderer {
         final List<Target> objects;
         final List<Pose> path;
         final Viewpoint view;
-        Frame(List<Target> objects,List<Pose> path,Viewpoint view){
+        final List<Boundaries.Wall> walls;
+        Frame(List<Target> objects,List<Pose> path,Viewpoint view,List<Boundaries.Wall> walls){
+            this.walls=walls;
             this.objects=objects;this.path=path;this.view=view;
         }
     }
     private volatile Frame frame=new Frame(Collections.emptyList(),Collections.emptyList(),
-            new Viewpoint(Pose.HOME,Pose.HOME,F,0));
+            new Viewpoint(Pose.HOME,Pose.HOME,F,0),Collections.emptyList());
     static float modelHeight(int id){
         switch(id){
             case 0:return 1.74f;
@@ -45,8 +47,8 @@ final class SpaceView extends GLSurfaceView implements GLSurfaceView.Renderer {
         setRenderer(this);
         setRenderMode(RENDERMODE_WHEN_DIRTY);
     }
-    void show(List<Target> list,List<Pose> path,Viewpoint camera){
-        frame=new Frame(new ArrayList<>(list),path,camera);
+    void show(List<Target> list,List<Pose> path,Viewpoint camera,List<Boundaries.Wall> walls){
+        frame=new Frame(new ArrayList<>(list),path,camera,walls);
         requestRender();
     }
     private int compile(int type,String code){
@@ -272,6 +274,22 @@ final class SpaceView extends GLSurfaceView implements GLSurfaceView.Renderer {
         body(0,.985f,.135f,.235f,.10f,.033f,0x123c66);
         body(0,1.17f,0,.25f,.02f,.21f,0x71bfff);
     }
+    private void boundaries(List<Boundaries.Wall> walls){
+        for(Boundaries.Wall wall:walls){
+            Pose eye=view.camera;
+            ox=eye.right(wall.x,wall.z);oz=eye.forward(wall.x,wall.z);
+            cosine=(float)Math.cos(wall.angle-eye.yaw);
+            sine=(float)Math.sin(wall.angle-eye.yaw);
+            // Low cutaway, not a claim about measured wall height.
+            float h=oz<0?.06f:.39f;
+            fade=.66f;
+            box(0,.008f,0,wall.length,h,.055f,0x98bbc7);
+            fade=1;
+            box(0,h+.008f,0,wall.length,.026f,.061f,0x29828e);
+            for(int i=-1;i<=1;i+=2)
+                box(i*(wall.length-.04f)/2,0,0,.04f,h+.04f,.072f,0x367686);
+        }
+    }
     public void onDrawFrame(GL10 unused){
         Frame current=frame;
         view=current.view;
@@ -281,6 +299,8 @@ final class SpaceView extends GLSurfaceView implements GLSurfaceView.Renderer {
         glEnableVertexAttribArray(tint);
         data.clear();
         floor();
+        flush(GL_TRIANGLES);
+        boundaries(current.walls);
         flush(GL_TRIANGLES);
         walker(current.path);
         for(Target t:current.objects)if(t.z>-.85f)model(t);

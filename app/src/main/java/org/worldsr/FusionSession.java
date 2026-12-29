@@ -94,7 +94,7 @@ final class FusionSession {
                 catch(TimeoutException ignored){ /* do not reuse a late result on another image */ }
             }
             int cm=owner.heightCm();
-            Pose pose=owner.locate(attitude,ms,boxes,focal,cm);
+            Pose pose=attitude;
             float tilt=pose.pitch;
             for(Target t:boxes){
                 t.project(tilt,cm*.01f);
@@ -111,7 +111,6 @@ final class FusionSession {
     }
     void close(){
         converter.removeCallbacks(deadline);
-        owner.flow.close();
         owner.detector.engine.close();
         worker.post(()->{
             if(stereo!=null)stereo.close();
