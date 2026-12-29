@@ -57,7 +57,7 @@ final class Detector {
         for(int i=0;i<count[0] && i<25;i++){
             float[] box=boxes[0][i];
             int id=(int)ids[0][i];
-            if(scores[0][i]>=.42f && id>=0 && id<Target.names.length && !Target.names[id].equals("?"))
+            if(scores[0][i]>=Tracker.KEEP && id>=0 && id<Target.names.length && !Target.names[id].equals("?"))
                 results.add(new Target(id,box[1],box[0],box[3],box[2],scores[0][i],focal));
         }
         return results;

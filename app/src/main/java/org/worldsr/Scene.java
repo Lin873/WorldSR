@@ -16,10 +16,13 @@ final class Scene extends View {
     float height;
     Scene(Context c){super(c);}
     void message(String s){status=s;targets.clear();input=null;invalidate();}
-    void update(List<Target> list,Bitmap image,long ms){
+    void update(List<Target> list,Bitmap image,long ms,float tilt,int cm){
         targets=new ArrayList<>(list);
         targets.sort((a,b)->Float.compare(b.z,a.z));
-        input=image;status=ms+" ms";invalidate();
+        input=image;
+        String pose=Float.isFinite(tilt)?"俯角 "+Math.round(Math.toDegrees(tilt))+"°  ·  镜头 "+cm+" cm":"仅按物体大小估距";
+        status=pose+"  ·  "+ms+" ms";
+        invalidate();
     }
     void sample(){
         float[][] items={{62,-.7f,5},{0,1.05f,3.8f},{66,-.65f,2.7f},{61,.58f,1.65f}};
@@ -54,7 +57,11 @@ final class Scene extends View {
             p.setShader(new LinearGradient(0,height*.275f,0,height*.55f,0xfff6f8fa,0x00f6f8fa,Shader.TileMode.CLAMP));
             p.setAlpha(255);c.drawRect(0,0,390,height*.56f,p);p.setShader(null);
             poly(c,0x101976ec,195,ground(0),32,ground(10),358,ground(10));
-            for(Target obj:targets) drawObject(c,obj);
+            for(Target obj:targets){
+                if(obj.opacity<1)c.saveLayerAlpha(0,0,390,height,(int)(255*obj.opacity));
+                drawObject(c,obj);
+                if(obj.opacity<1)c.restore();
+            }
             float y=ground(0);
             p.setColor(0x241976ec);c.drawCircle(195,y,28,p);
             poly(c,Color.WHITE,195,y-24,215,y+18,195,y+11,175,y+18);
@@ -79,7 +86,7 @@ final class Scene extends View {
         text(c,targets.size()+" 个目标",303,41,14,ink,false);
         if(targets.isEmpty() && status.endsWith("ms"))text(c,"请将后摄对准人、椅子或沙发",195,126,15,muted,true);
         text(c,status,195,height-43,14,ink,true);
-        text(c,demo?"示例布局 · 相机已关闭":raw?"本地识别  /  置信度 ≥ 42%":"相对位置估算  /  距离仅供参考",195,height-19,12,muted,true);
+        text(c,demo?"示例布局 · 相机已关闭":raw?"本地识别  /  置信度 ≥ 42%":"淡色为短时记忆  /  前向距离仅供参考",195,height-19,12,muted,true);
     }
     // Local oblique projection of cuboids, scaled by the virtual camera.
     void box(Canvas c,float x,float y,float w,float h,float depth){
@@ -123,7 +130,7 @@ final class Scene extends View {
             default:box(c,-22,0,34,35,12);
         }
         c.restore();
-        String label=Target.names[a.id]+String.format(Locale.US,"  ≈%.1fm",a.z);
+        String label=Target.names[a.id]+(a.trackId>0?" #"+a.trackId:"")+String.format(Locale.US,"  ≈%.1fm",a.z);
         p.setTextSize(12);float half=p.measureText(label)/2+8;
         cx=Math.max(half+2,Math.min(388-half,cx));
         float y=cy-top*k-16;

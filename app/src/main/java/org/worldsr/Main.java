@@ -1,6 +1,10 @@
 package org.worldsr;
 
 import android.app.Activity;
+import android.hardware.Sensor;
+import android.hardware.SensorManager;
+import android.hardware.SensorEvent;
+import android.hardware.SensorEventListener;
 import android.os.*;
 import android.media.*;
 import android.hardware.camera2.*;
@@ -13,6 +17,19 @@ import java.util.*;
 
 public class Main extends Activity {
     Scene scene;
+    volatile int lensCm;
+    void calibrate(){
+        android.app.AlertDialog.Builder dialog=new android.app.AlertDialog.Builder(this);
+        String[] choices=new String[17];
+        for(int i=0;i<choices.length;i++)choices[i]=(60+10*i)+" cm";
+        dialog.setTitle("后摄镜头离地高度");
+        dialog.setSingleChoiceItems(choices,(lensCm-60)/10,(d,i)->{
+            lensCm=60+i*10;
+            getPreferences(MODE_PRIVATE).edit().putInt("lensCm",lensCm).apply();
+            d.dismiss();
+        });
+        dialog.setNegativeButton("取消",null).show();
+    }
     CameraRun run;
     boolean resumed,asked;
     Button mode,demo;
@@ -28,6 +45,7 @@ public class Main extends Activity {
             view.setPadding(0,insets.getSystemWindowInsetTop(),0,insets.getSystemWindowInsetBottom());
             return insets;
         });
+        lensCm=getPreferences(MODE_PRIVATE).getInt("lensCm",130);
         scene=new Scene(this);
         root.addView(scene,new LinearLayout.LayoutParams(-1,0,1));
         LinearLayout controls=new LinearLayout(this);
@@ -46,6 +64,7 @@ public class Main extends Activity {
             scene.raw=false; mode.setText("识别框");
             if(scene.demo) scene.sample(); else start();
         });
+        button(controls,"高度",v->calibrate());
         button(controls,"重试",v->{
             if(scene.demo){demo.performClick();return;}
             stop(); asked=false; start();
@@ -82,7 +101,7 @@ public class Main extends Activity {
         CameraRun old=run;
         run=null;
         if(old!=null){old.closed=true;old.handler.post(old::release);}
-        scene.message("");
+        if(!scene.demo)scene.message("");
     }
     final class CameraRun extends CameraDevice.StateCallback {
         final HandlerThread thread=new HandlerThread("WorldSR");
@@ -93,20 +112,38 @@ public class Main extends Activity {
         CameraDevice camera;
         int angle;
         float focal=.72f;
-        List<Target> previous=Collections.emptyList();
+        final Tracker tracker=new Tracker();
+        final SensorManager sensors=getSystemService(SensorManager.class);
+        volatile float pitch=Float.NaN;
+        volatile long sampleTime;
+        final SensorEventListener gravity=new SensorEventListener(){
+            public void onAccuracyChanged(Sensor s,int accuracy){}
+            public void onSensorChanged(SensorEvent e){
+                float gx=e.values[0],gy=e.values[1],gz=e.values[2];
+                // Portrait Android +Z points out of the screen, opposite the rear lens.
+                float angle=(float)Math.atan2(gz,Math.hypot(gx,gy));
+                long dt=e.timestamp-sampleTime;
+                pitch=dt<=0||dt>500000000L?angle:
+                        pitch+(angle-pitch)*(float)(1-Math.exp(-dt/48000000.0));
+                sampleTime=e.timestamp;
+            }
+        };
         long last;
         void open(){
             try{
                 detector=new Detector(Main.this);
+                Sensor sensor=sensors.getDefaultSensor(Sensor.TYPE_GRAVITY);
+                if(sensor==null)sensor=sensors.getDefaultSensor(Sensor.TYPE_ACCELEROMETER);
+                if(sensor!=null)sensors.registerListener(gravity,sensor,SensorManager.SENSOR_DELAY_GAME);
                 CameraManager manager=getSystemService(CameraManager.class);
                 for(String key:manager.getCameraIdList()){
                     CameraCharacteristics info=manager.getCameraCharacteristics(key);
                     if(info.get(CameraCharacteristics.LENS_FACING)!=CameraCharacteristics.LENS_FACING_BACK)continue;
                     angle=info.get(CameraCharacteristics.SENSOR_ORIENTATION);
                     float[] lenses=info.get(CameraCharacteristics.LENS_INFO_AVAILABLE_FOCAL_LENGTHS);
-                    SizeF sensor=info.get(CameraCharacteristics.SENSOR_INFO_PHYSICAL_SIZE);
-                    if(sensor!=null && lenses!=null && lenses.length>0 && sensor.getWidth()>0)
-                        focal=Math.max(.35f,Math.min(1.6f,lenses[0]/sensor.getWidth()));
+                    SizeF physical=info.get(CameraCharacteristics.SENSOR_INFO_PHYSICAL_SIZE);
+                    if(physical!=null && lenses!=null && lenses.length>0 && physical.getWidth()>0)
+                        focal=Math.max(.35f,Math.min(1.6f,lenses[0]/physical.getWidth()));
                     Size[] sizes=info.get(CameraCharacteristics.SCALER_STREAM_CONFIGURATION_MAP).getOutputSizes(ImageFormat.YUV_420_888);
                     if(sizes==null||sizes.length==0)continue;
                     Size size=Collections.min(Arrays.asList(sizes),Comparator.comparingInt(
@@ -125,12 +162,19 @@ public class Main extends Activity {
                 long now=SystemClock.elapsedRealtime();
                 if(image==null||now-last<80)return;
                 last=now;
-                List<Target> targets=detector.detect(image,angle,focal);
-                Target.smooth(targets,previous);
-                previous=targets;
+                float tilt=SystemClock.elapsedRealtimeNanos()-sampleTime<500000000L?pitch:Float.NaN;
+                int cm=lensCm;
+                List<Target> boxes=detector.detect(image,angle,focal);
+                for(Target a:boxes)a.project(tilt,cm*.01f);
+                List<Target> targets=tracker.update(boxes,now);
+                boolean raw=scene.raw;
+                if(raw){
+                    boxes.removeIf(a->a.score<Tracker.ENTER);
+                }
                 long cost=SystemClock.elapsedRealtime()-now;
-                Bitmap bitmap=scene.raw?Bitmap.createBitmap(detector.pixels,320,320,Bitmap.Config.ARGB_8888):null;
-                runOnUiThread(()->{if(run==this)scene.update(targets,bitmap,cost);});
+                Bitmap bitmap=raw?Bitmap.createBitmap(detector.pixels,320,320,Bitmap.Config.ARGB_8888):null;
+                runOnUiThread(()->{if(run==this && raw==scene.raw)
+                    scene.update(raw?boxes:targets,bitmap,cost,tilt,cm);});
             }catch(Exception e){Log.e("WorldSR","Inference",e);fail("推理失败 "+e.getClass().getSimpleName());}
         }
         @Override public void onOpened(CameraDevice device){
@@ -156,6 +200,7 @@ public class Main extends Activity {
             runOnUiThread(()->{if(run==this){stop();scene.message(text+" · 请重试");}});
         }
         void release(){
+            sensors.unregisterListener(gravity);
             if(camera!=null)camera.close();
             if(reader!=null)reader.close();
             if(detector!=null)detector.engine.close();
