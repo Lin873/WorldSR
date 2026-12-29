@@ -1,0 +1,66 @@
+name: WorldSR Android release
+on:
+  push:
+    tags: ['v*.*.*']
+permissions:
+  contents: read
+concurrency: release-${{ github.ref }}
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Check version and projection
+        run: |
+          [[ "$GITHUB_REF_NAME" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          javac -encoding UTF-8 -d build/check app/src/main/java/org/worldsr/Target.java tests/ProjectionTest.java
+          java -ea -cp build/check org.worldsr.ProjectionTest
+      - name: Build APK
+        run: |
+          ./gradlew --no-daemon :app:assembleRelease
+          apk=app/build/outputs/apk/release/app-release-unsigned.apk
+          version=$("$ANDROID_HOME/build-tools/35.0.0/aapt2" dump badging "$apk" | sed -n "s/^package: .*versionName='\\([^']*\\)'.*/\\1/p")
+          test "v$version" = "$GITHUB_REF_NAME"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: unsigned
+          path: app/build/outputs/apk/release/app-release-unsigned.apk
+          if-no-files-found: error
+          retention-days: 1
+  publish:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: unsigned
+      - name: Sign and verify
+        env:
+          KEYSTORE: ${{ secrets.WORLDSR_KEYSTORE_BASE64 }}
+          SIGN_PASSWORD: ${{ secrets.WORLDSR_SIGN_PASSWORD }}
+        run: |
+          set -eu
+          : "${KEYSTORE:?Missing WORLDSR_KEYSTORE_BASE64}" "${SIGN_PASSWORD:?Missing WORLDSR_SIGN_PASSWORD}"
+          umask 077
+          key="$RUNNER_TEMP/worldsr.p12"
+          trap 'rm -f "$key"' EXIT
+          printf '%s' "$KEYSTORE" | base64 -d > "$key"
+          apk="WorldSR-$GITHUB_REF_NAME.apk"
+          signer="$ANDROID_HOME/build-tools/35.0.0/apksigner"
+          "$signer" sign --ks "$key" --ks-pass env:SIGN_PASSWORD --ks-key-alias worldsr --out "$apk" app-release-unsigned.apk
+          "$signer" verify --print-certs "$apk"
+          sha256sum "$apk" > "$apk.sha256"
+      - name: Publish release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          apk="WorldSR-$GITHUB_REF_NAME.apk"
+          gh release create "$GITHUB_REF_NAME" "$apk" "$apk.sha256" --repo "$GITHUB_REPOSITORY" --verify-tag --generate-notes --title "WorldSR $GITHUB_REF_NAME"

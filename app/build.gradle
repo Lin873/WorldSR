@@ -1,0 +1,15 @@
+plugins { id 'com.android.application' }
+android {
+    namespace 'org.worldsr'
+    compileSdk 35
+    defaultConfig {
+        applicationId 'org.worldsr'
+        minSdk 29
+        targetSdk 35
+        versionCode 1
+        versionName '0.1.0'
+        ndk { abiFilters 'arm64-v8a' }
+    }
+    packaging { jniLibs { useLegacyPackaging = true } }
+}
+dependencies { implementation 'org.tensorflow:tensorflow-lite:2.14.0' }
