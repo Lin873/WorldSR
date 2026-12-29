@@ -8,15 +8,21 @@ import java.util.*;
 import javax.microedition.khronos.egl.EGLConfig;
 import javax.microedition.khronos.opengles.GL10;
 
-/** Metric scene. Camera looks along +Z, from 3.6 m high and 3.4 m behind. */
+/** CPU projection with a single, immutable camera snapshot per GL frame. */
 final class SpaceView extends GLSurfaceView implements GLSurfaceView.Renderer {
-    static final float C=.87462f,S=.48481f,F=.77f;
-    static float depth(float y,float z){return (3.4f+z)*C+(3.6f-y)*S;}
+    static final float F=.77f;
     volatile float zoom=F;
-    private float frameZoom;
-    float screenY(float y,float z){
-        return .5f+zoom*((3.6f-y)*C-(3.4f+z)*S)/depth(y,z);
+    private Viewpoint view;
+    private static final class Frame {
+        final List<Target> objects;
+        final List<Pose> path;
+        final Viewpoint view;
+        Frame(List<Target> objects,List<Pose> path,Viewpoint view){
+            this.objects=objects;this.path=path;this.view=view;
+        }
     }
+    private volatile Frame frame=new Frame(Collections.emptyList(),Collections.emptyList(),
+            new Viewpoint(Pose.HOME,Pose.HOME,F,0));
     static float modelHeight(int id){
         switch(id){
             case 0:return 1.74f;
@@ -28,7 +34,6 @@ final class SpaceView extends GLSurfaceView implements GLSurfaceView.Renderer {
             default:return .55f;
         }
     }
-    private volatile List<Target> objects=Collections.emptyList();
     private final FloatBuffer data=ByteBuffer.allocateDirect(1024*1024)
             .order(ByteOrder.nativeOrder()).asFloatBuffer();
     private int program,pos,tint;
@@ -40,8 +45,8 @@ final class SpaceView extends GLSurfaceView implements GLSurfaceView.Renderer {
         setRenderer(this);
         setRenderMode(RENDERMODE_WHEN_DIRTY);
     }
-    void show(List<Target> list){
-        objects=new ArrayList<>(list);
+    void show(List<Target> list,List<Pose> path,Viewpoint camera){
+        frame=new Frame(new ArrayList<>(list),path,camera);
         requestRender();
     }
     private int compile(int type,String code){
@@ -78,8 +83,9 @@ final class SpaceView extends GLSurfaceView implements GLSurfaceView.Renderer {
         float rx=x*cosine+z*sine;
         z=z*cosine-x*sine;
         x=rx;
-        float d=depth(y,z+oz);
-        data.put(2*frameZoom*aspect*(x+ox)).put(2*frameZoom*((3.4f+z+oz)*S-(3.6f-y)*C)).put(d);
+        float d=view.depth(y,z+oz);
+        data.put(2*view.zoom*aspect*(x+ox))
+            .put((1-2*Viewpoint.PIVOT)*d+2*view.zoom*view.up(y,z+oz)).put(d);
         data.put(.963f+(shade*(color>>16)/255-.963f)*fade);
         data.put(.973f+(shade*((color>>8)&255)/255-.973f)*fade);
         data.put(.985f+(shade*(color&255)/255-.985f)*fade);
@@ -168,23 +174,116 @@ final class SpaceView extends GLSurfaceView implements GLSurfaceView.Renderer {
             default:box(0,.01f,0,.45f,.54f,.45f,steel);
         }
     }
+    private void skyVertex(float x,float y,float shade){
+        // Far background, beyond the ground grid.
+        data.put(64*x).put(64*y).put(64);
+        data.put(.96f-.095f*shade).put(.975f-.05f*shade).put(.995f);
+    }
+    private void sky(){
+        float horizon=1-2*Viewpoint.PIVOT+2*view.zoom*view.sin/view.cos;
+        if(horizon>=1.34f)return;
+        if(horizon>1){
+            float shade=(1.34f-horizon)/.34f;
+            skyVertex(-1,1,shade);skyVertex(1,1,shade);skyVertex(-1,horizon-.34f,0);
+            skyVertex(1,1,shade);skyVertex(1,horizon-.34f,0);skyVertex(-1,horizon-.34f,0);
+            flush(GL_TRIANGLES);return;
+        }
+        skyVertex(-1,1,0);skyVertex(1,1,0);skyVertex(-1,horizon,1);
+        skyVertex(1,1,0);skyVertex(1,horizon,1);skyVertex(-1,horizon,1);
+        skyVertex(-1,horizon,1);skyVertex(1,horizon,1);skyVertex(-1,horizon-.34f,0);
+        skyVertex(1,horizon,1);skyVertex(1,horizon-.34f,0);skyVertex(-1,horizon-.34f,0);
+        flush(GL_TRIANGLES);
+    }
+    private void floor(){
+        sky();
+        // All lines pass through integer WORLD coordinates, including on turns.
+        Pose eye=view.camera;
+        cosine=eye.cos;sine=-eye.sin;
+        ox=eye.right(0,0);oz=eye.forward(0,0);
+        int cx=(int)Math.floor(eye.x),cz=(int)Math.floor(eye.z);
+        for(int i=-18;i<=18;i++){
+            int x=cx+i,z=cz+i;
+            int a=x==0?0x93b7d6:x%5==0?0xb1c3d6:0xc2d1df;
+            int b=z==0?0x93b7d6:z%5==0?0xb1c3d6:0xc2d1df;
+            for(int j=-18;j<18;j++){
+                fade=Math.max(0,Math.min(1,(17-(float)Math.hypot(i,j))/10));
+                vertex(x,0,cz+j,a,1);vertex(x,0,cz+j+1,a,1);
+                vertex(cx+j,0,z,b,1);vertex(cx+j+1,0,z,b,1);
+            }
+        }
+        flush(GL_LINES);
+        // Darker crosses at two-metre intervals make motion visible on fine screens.
+        fade=1;
+        for(int x=cx-9;x<=cx+9;x++)for(int z=cz-9;z<=cz+9;z++){
+            if(x%2!=0||z%2!=0)continue;
+            fade=Math.max(0,1-(float)Math.hypot(x-eye.x,z-eye.z)/10);
+            box(x,0,z,.16f,.003f,.025f,0x7698b6);
+            box(x,0,z,.025f,.003f,.16f,0x7698b6);
+        }
+    }
+    private void ring(float radius,float width,int color){
+        for(int i=0;i<48;i++){
+            double angle=i*Math.PI/24;
+            float a=(float)Math.cos(angle),b=(float)Math.sin(angle);
+            float c=(float)Math.cos(angle+Math.PI/24),d=(float)Math.sin(angle+Math.PI/24);
+            float inner=radius-width;
+            vertex(a*radius,.018f,b*radius,color,1);vertex(c*radius,.018f,d*radius,color,1);
+            vertex(a*inner,.018f,b*inner,color,1);vertex(a*inner,.018f,b*inner,color,1);
+            vertex(c*radius,.018f,d*radius,color,1);vertex(c*inner,.018f,d*inner,color,1);
+        }
+    }
+    private void body(float x,float y,float z,float w,float h,float l,int color){
+        float k=.84f;
+        box(k*x,k*y,k*z,k*w,k*h,k*l,color);
+    }
+    private void walker(List<Pose> path){
+        Pose eye=view.camera,actor=view.actor;
+        cosine=1;sine=0;
+        ox=eye.right(0,0);oz=eye.forward(0,0);fade=1;
+        ring(.27f,.048f,0x678eae);
+        for(int i=0;i<path.size();i++){
+            Pose step=path.get(i);
+            ox=eye.right(step.x,step.z);oz=eye.forward(step.x,step.z);
+            fade=.27f+.62f*(i+1)/path.size();
+            box(0,.005f,0,.105f,.008f,.105f,0x2383d2);
+        }
+        flush(GL_TRIANGLES);
+        float turn=actor.yaw-eye.yaw;
+        cosine=(float)Math.cos(turn);sine=(float)Math.sin(turn);
+        ox=eye.right(actor.x,actor.z);oz=eye.forward(actor.x,actor.z);
+        fade=1;
+        ring(.46f,.46f,0xd4e9ff);ring(.46f,.026f,0x4899ec);
+        for(int i=-1;i<=1;i+=2){
+            vertex(i*.27f,.02f,.56f,0x1672da,1);
+            vertex(i*.53f,.02f,.22f,0x1672da,1);
+            vertex(i*.34f,.02f,.35f,0x1672da,1);
+        }
+        // Compact third-person figure, visor forward and backpack toward the camera.
+        float s=view.stridePhase;
+        for(int i=-1;i<=1;i+=2){
+            body(.092f*i,.03f,.09f*s*i,.14f,.44f,.16f,0x204f85);
+            body(.092f*i,.024f,.05f+.145f*s*i,.15f,.095f,.24f,0x143c6a);
+            body(.23f*i,.48f,-.11f*s*i,.105f,.38f,.15f,0x368ff2);
+        }
+        body(0,.44f,0,.37f,.46f,.24f,0x1677df);
+        body(0,.51f,-.145f,.29f,.31f,.105f,0x144d92);
+        body(0,.7f,-.202f,.21f,.035f,.02f,0x86dbff);
+        body(0,.91f,0,.29f,.26f,.26f,0x2386ed);
+        body(0,.985f,.135f,.235f,.10f,.033f,0x123c66);
+        body(0,1.17f,0,.25f,.02f,.21f,0x71bfff);
+    }
     public void onDrawFrame(GL10 unused){
-        frameZoom=zoom;
+        Frame current=frame;
+        view=current.view;
         glClear(GL_COLOR_BUFFER_BIT|GL_DEPTH_BUFFER_BIT);
         glUseProgram(program);
         glEnableVertexAttribArray(pos);
         glEnableVertexAttribArray(tint);
         data.clear();
-        cosine=1;sine=0;
-        ox=oz=0;fade=1;
-        for(int i=-12;i<=12;i++){
-            vertex(i,0,-2,0xd6dfe8,1);vertex(i,0,14,0xf5f8fb,1);
-        }
-        for(int i=-2;i<=14;i++){
-            vertex(-12,0,i,0xdde5ec,1);vertex(12,0,i,0xdde5ec,1);
-        }
-        flush(GL_LINES);
-        for(Target t:objects)if(t.z>.05f)model(t);
+        floor();
+        flush(GL_TRIANGLES);
+        walker(current.path);
+        for(Target t:current.objects)if(t.z>-.85f)model(t);
         flush(GL_TRIANGLES);
     }
 }

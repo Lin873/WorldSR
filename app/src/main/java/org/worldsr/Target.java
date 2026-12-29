@@ -48,8 +48,14 @@ final class Target {
         bearing=(float)(((l+r)*.5-.5)/focal/((factorTop+factorBottom)*.5));
         x=bearing*z;
     }
+    private Target(Target t){
+        id=t.id;l=t.l;this.t=t.t;r=t.r;b=t.b;score=t.score;
+        focal=t.focal;nominal=t.nominal;
+        bearing=t.bearing;elevation=t.elevation;
+        yaw=t.yaw;confidence=t.confidence;monoRange=t.monoRange;
+    }
     Target snapshot(float alpha){
-        Target copy=new Target(id,l,t,r,b,score,focal);
+        Target copy=new Target(this);
         copy.stereo=stereo && alpha==1;
         copy.trackId=trackId; copy.opacity=alpha;
         copy.x=x; copy.z=z;

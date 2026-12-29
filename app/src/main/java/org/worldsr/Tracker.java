@@ -2,14 +2,14 @@ package org.worldsr;
 
 import java.util.*;
 
+/** One map per camera session. Track coordinates and facing are always in world space. */
 final class Tracker {
     static final float ENTER=.42f, KEEP=.30f;
     static final long HOLD=650;
     private final List<Track> tracks=new ArrayList<>();
     private int next=1;
-    private boolean oriented;
     synchronized void rotate(int number){
-        for(Track q:tracks)if(q.last.trackId==number){
+        for(Track q:tracks)if(q.number==number){
             q.facing=wrap(q.facing+Math.PI/4);
             q.confidence=0;
         }
@@ -18,28 +18,26 @@ final class Tracker {
         return (float)Math.atan2(Math.sin(angle),Math.cos(angle));
     }
     static boolean furniture(int id){
-        return id==61||id==62||id==63||id==64||id==66||id==69||id==71||id==81;
+        return id==14||id==32||id==61||id==62||id==63||id==64||id==66||id==69||id==71||id==81;
     }
     private static class Track {
+        final int number;
         Target last;
-        long seen;
+        long seen,lastOutside;
         boolean confirmed,used,turnedAway;
-        float direction,depth,heading;
+        float x,z,heading;
         int hits=1;
-        // Relative horizontal world coordinates. No translation estimate is available.
         float facing,anchorX,anchorZ,confidence;
         long anchorTime;
-        void motion(Target a,float yaw,long now){
-            float x=(float)(a.x*Math.cos(yaw)+a.z*Math.sin(yaw));
-            float z=(float)(a.z*Math.cos(yaw)-a.x*Math.sin(yaw));
-            if(hits==1)facing=wrap(yaw+Math.PI); // unknown pose, initially toward observer
-            if(a.id!=0 && a.id!=1 && a.id!=2 && a.id!=3 && a.id!=5 && a.id!=7)return;
+        void motion(long now){
+            int id=last.id;
+            if(id!=0&&id!=1&&id!=2&&id!=3&&id!=5&&id!=7)return;
             long elapsed=now-anchorTime;
             if(hits>1 && elapsed<240)return;
             if(hits>1 && elapsed<=650 && now-seen<400){
                 float dx=x-anchorX,dz=z-anchorZ;
                 double travel=Math.hypot(dx,dz);
-                if(travel>Math.max(.115,.045*depth) && travel<elapsed*.018){
+                if(travel>Math.max(.115,.045*last.z) && travel<elapsed*.018){
                     float error=wrap(Math.atan2(dx,dz)-facing);
                     facing=wrap(facing+error*(1-Math.exp(-elapsed/245.0)));
                     confidence=Math.min(1,confidence+.34f);
@@ -47,96 +45,108 @@ final class Tracker {
             }else confidence=0;
             anchorX=x;anchorZ=z;anchorTime=now;
         }
-        Track(Target a,long now,int number,float yaw){
-            heading=yaw;
-            a.trackId=number;
-            last=a; seen=now;
-            direction=a.bearing; depth=a.z;
-            motion(a,yaw,now);
+        Track(Target a,long now,int number,Pose pose){
+            this.number=number;
+            heading=pose.yaw;facing=wrap(heading+Math.PI);
+            x=pose.worldX(a.x,a.z);z=pose.worldZ(a.x,a.z);
+            last=a;seen=lastOutside=now;motion(now);
             confirmed=a.score>=.72f;
         }
-        double cost(Target a,float yaw,long now){
+        double cost(Target a,Pose pose,long now){
             if(used||a.id!=last.id)return Double.POSITIVE_INFINITY;
-            double lateral=Math.abs(wrap(yaw+Math.atan(a.bearing)-heading-Math.atan(last.bearing)));
-            if(now-seen>HOLD && (lateral>.14 || Math.abs(a.z-depth)>.48*depth))return Double.POSITIVE_INFINITY;
+            float right=pose.right(x,z),forward=pose.forward(x,z);
+            double lateral=Math.abs(wrap(Math.atan2(right,forward)-Math.atan(a.bearing)));
+            double range=Math.max(.45,Math.hypot(right,forward));
+            double distance=Math.hypot(a.x-right,a.z-forward);
+            if(now-seen>HOLD && (lateral>.26 || distance>Math.max(.85,.5*range)))
+                return Double.POSITIVE_INFINITY;
+            // A step is discrete. Permit a small angular mismatch at short range,
+            // but use metric separation to disambiguate nearby chairs.
             double vertical=Math.abs(a.elevation-last.elevation);
             double size=Math.abs(Math.log(Math.max(.01,a.b-a.t)/Math.max(.01,last.b-last.t)));
-            return Math.hypot(lateral,vertical*.75)+.05*size;
+            return lateral*Math.min(1,.52*range)+.2*vertical+.03*size+.09*distance/range;
         }
-        void accept(Target a,long now,float yaw){
-            float turned=wrap(heading+Math.atan(direction)-yaw);
-            float predicted=(float)Math.tan(turned);
-            depth*=Math.max(.7f,Math.min(1.4f,Math.sqrt((1+direction*direction)/(1+predicted*predicted))));
-            direction=predicted;
-            heading=yaw;
-            turnedAway=false;
-            hits++;
+        void accept(Target a,long now,Pose pose){
+            float dx=pose.worldX(a.x,a.z)-x,dz=pose.worldZ(a.x,a.z)-z;
             float dt=Math.min(180,Math.max(1,now-seen));
-            float delta=a.bearing-direction;
-            float relative=(a.z-depth)/depth;
-            // Slow below the noise floor, catch up on intentional movement.
-            if(Math.abs(delta)>.005f)
-                direction+=delta*(1-Math.exp(-dt/(Math.abs(delta)>.035?82:260)));
+            double distance=Math.hypot(dx,dz);
             boolean clipped=a.t<.015f||a.b>.985f;
-            if(Math.abs(relative)>.025 && !(clipped && relative>0)){
-                float limited=Math.max(-.28f,Math.min(.28f,relative));
-                depth+=depth*limited*(1-Math.exp(-dt/(Math.abs(relative)>.14?205:480)));
+            boolean fixed=furniture(a.id)&&pose.oriented&&hits>=3;
+            if(fixed){
+                // Keep a stable footprint. Corrections are deliberately slow and
+                // bounded, especially when the user walks or dips the phone.
+                if(!clipped&&distance>Math.max(.16,.06*a.z)){
+                    double gain=Math.min(1-Math.exp(-dt/(a.stereo?1300.:2800.)),.034/distance);
+                    x+=gain*dx;z+=gain*dz;
+                }
+            }else{
+                float side=dx*pose.cos-dz*pose.sin,depth=dx*pose.sin+dz*pose.cos;
+                float scale=Math.max(.4f,a.z);
+                side=Math.abs(side)<.005f*scale?0:side*(float)(1-Math.exp(-dt/90.));
+                depth=clipped&&depth>0?0:depth*(float)(1-Math.exp(-dt/235.));
+                x+=side*pose.cos+depth*pose.sin;
+                z+=depth*pose.cos-side*pose.sin;
             }
-            a.trackId=last.trackId;
-            a.z=depth; a.x=direction*depth;
-            motion(a,yaw,now);
-            last=a; seen=now; used=true; confirmed=true;
+            heading=pose.yaw;turnedAway=false;
+            hits++;last=a;motion(now);seen=lastOutside=now;used=true;confirmed=true;
+        }
+        long lifetime(Pose pose,long now,boolean mapping){
+            if(!confirmed)return 300;
+            if(!furniture(last.id)||hits<3)return HOLD;
+            float forward=pose.forward(x,z),right=pose.right(x,z);
+            double offset=Math.abs(Math.atan2(right,forward));
+            if(mapping){
+                // Only count misses while the target should be observable. Limit
+                // memory even for off-screen objects to contain dead-reckoning drift.
+                double vertical=last.elevation-pose.pitch;
+                if(forward<.35 || Math.abs(right)*last.focal>.32*forward ||
+                        Math.abs(vertical)>Math.atan(.43/last.focal))lastOutside=now;
+                return Math.min(30000,Math.max(2000,lastOutside-seen+1600));
+            }
+            if(now-seen<HOLD && offset>.32&&Math.abs(wrap(heading-pose.yaw))>.09)turnedAway=true;
+            return pose.oriented&&turnedAway?6000:HOLD;
         }
     }
     List<Target> update(List<Target> detections,long now){
         return update(detections,now,Float.NaN);
     }
-    private long lifetime(Track q){
-        if(!q.confirmed)return 300;
-        return oriented && furniture(q.last.id) && q.hits>=3 && q.turnedAway?6000:HOLD;
+    List<Target> update(List<Target> detections,long now,float rotation){
+        boolean valid=Float.isFinite(rotation);
+        Pose pose=new Pose(0,0,valid?rotation:0,0,0,valid);
+        List<Target> result=new ArrayList<>();
+        for(Target t:map(detections,now,pose,false))result.add(pose.local(t));
+        return result;
     }
-    synchronized List<Target> update(List<Target> detections,long now,float rotation){
-        if(oriented!=Float.isFinite(rotation)){
-            tracks.clear();
-            oriented=Float.isFinite(rotation);
-        }
-        float yaw=oriented?rotation:0;
-        for(Track q:tracks){
-            q.used=false;
-            // Extend only when the phone actually turns away. A missed detection
-            // in the middle of the image must not linger for six seconds.
-            float offset=wrap(q.heading+Math.atan(q.last.bearing)-yaw);
-            if(now-q.seen<HOLD && Math.abs(offset)>.32 &&
-                    Math.abs(wrap(q.heading-yaw))>.09)q.turnedAway=true;
-        }
-        tracks.removeIf(q->now-q.seen>=lifetime(q));
+    synchronized List<Target> map(List<Target> detections,long now,Pose pose,boolean mapping){
+        for(Track q:tracks)q.used=false;
+        tracks.removeIf(q->now-q.seen>=q.lifetime(pose,now,mapping));
         List<Target> pending=new ArrayList<>(detections);
         pending.removeIf(a->a.score<KEEP);
-        // Globally nearest available pair first. One observation per track.
         while(!pending.isEmpty()){
             double best=.235;
             Track match=null;
             Target candidate=null;
             for(Target a:pending)for(Track q:tracks){
-                double d=q.cost(a,yaw,now);
+                double d=q.cost(a,pose,now);
                 if(d<best){best=d;match=q;candidate=a;}
             }
             if(match==null)break;
-            match.accept(candidate,now,yaw);
+            match.accept(candidate,now,pose);
             pending.remove(candidate);
         }
-        for(Target a:pending)if(a.score>=ENTER)tracks.add(new Track(a,now,next++,yaw));
+        for(Target a:pending)if(a.score>=ENTER)tracks.add(new Track(a,now,next++,pose));
+        if(tracks.size()>80){
+            tracks.sort((a,b)->Long.compare(b.seen,a.seen));
+            tracks.subList(80,tracks.size()).clear();
+        }
         List<Target> result=new ArrayList<>();
         for(Track q:tracks)if(q.confirmed){
             long age=now-q.seen;
-            long ttl=lifetime(q);
-            float alpha=age==0?1:Math.min(.72f,(ttl-age)/(float)ttl);
+            long ttl=q.lifetime(pose,now,mapping);
+            float alpha=age==0?1:Math.min(.62f,(ttl-age)/(float)Math.min(ttl,800));
             Target out=q.last.snapshot(alpha);
-            double delta=q.heading-yaw;
-            out.x=(float)(q.last.x*Math.cos(delta)+q.last.z*Math.sin(delta));
-            out.z=(float)(q.last.z*Math.cos(delta)-q.last.x*Math.sin(delta));
-            out.yaw=wrap(q.facing-yaw);
-            out.confidence=q.confidence*alpha;
+            out.trackId=q.number;out.x=q.x;out.z=q.z;
+            out.yaw=q.facing;out.confidence=q.confidence*alpha;
             result.add(out);
         }
         return result;

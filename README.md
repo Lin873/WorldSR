@@ -1,10 +1,25 @@
-# WorldSR 0.6.0
+# WorldSR 0.7.0
 
-面向 Android 手机的第三人称场景感知实验。Apache-2.0 开源。灰白网格上的蓝色箭头代表持机者，前方显示后摄当前视野中的物体。仅申请相机权限，不保存或上传画面。
+面向 Android 手机的第三人称场景感知实验。Apache-2.0 开源。蓝色人物代表持机者，网格上显示物体与行走轨迹。仅申请相机权限，不保存或上传画面。
 
-**[下载 WorldSR-v0.6.0.apk](https://raw.githubusercontent.com/Lin873/WorldSR/downloads/WorldSR-v0.6.0.apk)** · [SHA-256](https://raw.githubusercontent.com/Lin873/WorldSR/downloads/WorldSR-v0.6.0.apk.sha256)
+**[下载 WorldSR-v0.7.0.apk](https://raw.githubusercontent.com/Lin873/WorldSR/downloads/WorldSR-v0.7.0.apk)** · [SHA-256](https://raw.githubusercontent.com/Lin873/WorldSR/downloads/WorldSR-v0.7.0.apk.sha256)
 
-与 v0.5.2 同签名，支持覆盖安装。启动时保留单摄偏好，默认优先超广角。
+与 v0.6.0 同测试签名，可覆盖安装。默认优先超广角，单摄与「多摄 → 双目融合 SR」都启用空间行走。没有新增权限。
+
+### 空间行走（实验）
+
+- 以启动时的位置和朝向建立局部坐标。每格 1 米，地面空心圆为起点，小蓝点为足迹。蓝色人物先走，第三人称镜头随后跟进。右上角雷达保持初始朝向朝上，扇形表示当前朝向。
+- 转动手机时场景反向转动，低头看近处地面，抬头看远处。显示时使用最新姿态，识别时尽可能按相机时间戳匹配姿态。
+- 椅子等连续匹配三次的家具在地面上保留位置。淡色表示历史估计，转出视野最长记忆 30 秒。走近物体时三维标签显示与人物的水平直线距离。
+- 加速度计识别步伐，旋转矢量给出航向和俯仰。「步伐 + 光流」表示上一步有画面运动辅助，「按朝向推算」表示光流不足，假设沿镜头水平方向前进。顶部距离是离起点的直线距离，走回起点时应减小。
+
+### 建议在 X100 上复测
+
+1. 点「高度」设置镜头离地高度，再点「高度 → 设置步长」。默认每步 65 cm，可用正常走 10 步的总长除以 10。点「重置」重新启动相机并清空位置与轨迹。切换相机、进入演示或退到后台也会重建坐标。
+2. 在平坦开阔处竖持手机，对准约 3 米外的椅子。静止两秒后原地转身 90° 再转回，低头再抬起。看步数是否误增、椅子编号和所处网格是否稳定。
+3. 镜头略朝下，让地板纹理入镜。直走 4 步，右转 90° 再走 4 步。查看雷达上的 L 形足迹，记录步数、距起点读数及光流状态。请留意真实环境，测试时避开障碍和台阶。
+
+仅估计短程平面行走。无旋转矢量时暂停步行定位。光滑地板、晃动、手机和身体朝向不同、侧移、后退、快速转动、目标遮挡均可能引发误差。没有房间扫描、闭环重定位或长期地图，误差会累积。模拟测试通过，X100 真机效果待验证，请勿用于导航或避障。
 
 ### 双目融合 SR（实验）
 
@@ -25,7 +40,7 @@
 ### 单摄设置
 
 - X100 优先请求逻辑后摄 0 下的物理 ID 4（2.32 mm），仅配置一路图像输出。其他设备按相对传感器尺寸估计视野。没有可用超广角或单路请求失败时尝试默认后摄。
-- 顶部显示镜头配置。点「识别框」检查实际取景范围。点「多摄」→「单摄用默认」切回系统默认镜头，选择「单摄用超广角」恢复。偏好保存在本机。自动回退后可点「重试」重新尝试。
+- 顶部显示镜头配置。点「识别框」检查实际取景范围。点「多摄」→「单摄用默认」切回系统默认镜头，选择「单摄用超广角」恢复。偏好保存在本机。自动回退后可点「重置」重新尝试。
 - 根据相机焦距、传感器尺寸及输出裁切调整估距，拓宽超广角下的三维投影视野。边缘畸变仍可能影响估距，远处小物体可能更难识别。
 
 已完成镜头选择、投影和原有算法的模拟回归测试。单独使用 ID 4 的兼容性和视野须由真机确认。
@@ -74,20 +89,21 @@ v0.2.0 针对首版的抖动、漏检闪烁、俯仰不自然和估距偏差进�
 建议在平地上距椅子约 2.5 米处保持镜头高度不变，先静止，再慢慢俯拍并回正。让椅脚完整入镜，观察编号、图标和前向距离。短暂遮挡时图标应变淡，较长遮挡后移除。「识别框」保留原始检测结果，便于和三维视图对照。
 
 1. 在系统的「关于手机」中查看 Android 版本。安装条件是 Android 10（API 29）及以上、ARM64 和后摄。系统品牌版本号与 Android API 级别不同。无需 Google Play 服务或 ARCore。
-2. 打开 WorldSR-v0.6.0.apk，按系统提示安装。仅对可信的安装来源授权。测试包使用临时签名，后续如签名变化需卸载旧版后安装。
+2. 打开 WorldSR-v0.7.0.apk，按系统提示安装。仅对可信的安装来源授权。测试包使用临时签名，后续如签名变化需卸载旧版后安装。
 3. 竖持手机并允许相机权限。对准光线充足的椅子或站立的人，尽量让目标完整入镜。画面底部的 ms 包括图像转换、推理和目标平滑。
 4. 点击「识别框」核对后摄方向、类别、置信度。点击「三维视图」查看对应位置。目标从画面左侧移动到右侧时，图标也应向右移动。靠近目标时估算距离通常减小。
-5. 点击「演示」会关闭后摄并显示固定示例。点击「返回实拍」恢复相机。若权限被永久拒绝，在系统应用设置中允许相机，再点击「重试」。
+5. 点击「演示」会关闭后摄并显示固定示例。点击「返回实拍」恢复相机。若权限被永久拒绝，在系统应用设置中允许相机，再点击「重置」。
 6. 切到后台后返回，检查后摄能否恢复。连续使用约 3 分钟，记录 Android 版本、首帧等待时间、底部耗时范围、发热与异常提示。反馈时请遮挡人脸和私人信息。
 
 ## 技术取舍
 
 - Java + Camera2，单摄优先超广角，输出接近 640×480 的 YUV 画面。按传感器朝向旋转，等比填充到 320×320。单线程调度，最多约 12.5 次检测/秒，取最新帧。
 - TensorFlow Lite 2.14.0 CPU，EfficientDet Lite0 量化模型，COCO 80 个有效类别。原始识别框阈值 0.42。模型有 90 个类别槽位，跳过空标签。
-- Tracker 按同类目标的方向、俯仰修正后的垂直角和框高配对。新目标置信度至少 42%，低于 72% 需再匹配一次，已有目标可用 30% 以上的检测续跟。按时间平滑方向与深度，普通漏检淡出最多 650 ms。家具等静态候选匹配至少三帧，且手机明显转开时，最长保留 6 秒。编号只在当前相机会话内有效。快速转向或同类目标交叉时仍可能串号或残影。
-- Target 用重力传感器（缺失时用加速度计）修正竖屏后摄俯仰角。对人、椅子等常见落地目标，融合假定物高与平地交点估距。显示的是相对镜头的前向水平距离，范围 0.35–9 米。坡面、急动、裁切、镜头高度不准或物体未落地都会影响结果。
-- SpaceView 使用 OpenGL ES 2.0 绘制三维几何，Scene 绘制标签和雷达。布局使用单目估距，模型尺寸固定，所有物体均放在地面。没有真实网格重建、平移定位或持久地图。禁止用于避障、驾驶或精确测量。
-- 优先读取游戏旋转矢量，缺失时使用旋转矢量。将后摄光轴投影到水平面，按航向变化更新目标方位。视角接近垂直或传感器失效时退回短时跟踪。关闭相机后清空记忆。
+- Motion 保留约 2.2 秒姿态样本，按相机曝光时间插值并处理跨 ±π 的转角。时钟不可比时使用取帧时间。优先游戏旋转矢量，缺失时尝试旋转矢量。接近垂直时保持最后的水平方向。通过竖直加速度的峰谷和最小时间间隔识别步伐。
+- FloorFlow 在 320×320 输入下半部跟踪最多 90 个角点，排除检测框和边缘。用相邻两帧的姿态与镜头高度把匹配点投到假定的平地上。对位移求中位数并检查一致性。短窗内可靠的光流帮助选择每步方向，并有限调整步长。光流本身不会产生步数。
+- Tracker 在局部地面坐标中按类别、方位、距离、垂直角与框高匹配。首次置信度至少 42%，低于 72% 需再匹配一次，已有目标可用 30% 的检测续跟。普通漏检淡出最多 650 ms。静态家具设位置死区并限制修正速度，通常在视野内漏检约 2 秒淡出，视野外最多保留 30 秒。最多保留 80 个轨迹，编号仅在当前相机会话中有效。
+- Target 结合俯仰角、假定物高与平地交点估算前向距离（0.35–9 米）。三维标签使用跟踪后的平面直线距离。「识别框」保留原始框与双目前向距离对比。模型尺寸固定，默认放在地面上。桌上的物品可能被错误放置。
+- SpaceView 使用 OpenGL ES 2.0 绘制世界网格、起点、最近 48 个足迹和模型。Scene 与 GL 共用 Viewpoint 投影。渲染通过屏幕刷新回调更新，独立于检测帧率。抬头与低头有上下限，保持人物可见。
 - X100 实测可同时获取物理 ID 2 和 4 的 YUV。两路时间戳相同也不能保证曝光同步。参考 [Android Camera2 多摄指南](https://developer.android.com/media/camera/camera2/multi-camera)。
 - 目前优先验证普通相机链路。后续可对支持的设备接入 ARCore Depth 和位姿，并将 Scene 替换为 Filament。当前推理库按 4 KB 内存页构建，16 KB 页设备兼容性待验证。
 
@@ -98,12 +114,15 @@ Android Studio 打开根目录，安装 JDK 17、Android SDK 35 和 Build Tools 
 ```sh
 ./gradlew :app:assembleDebug
 adb install -r app/build/outputs/apk/debug/app-debug.apk
-javac -encoding UTF-8 -d build/check app/src/main/java/org/worldsr/Target.java app/src/main/java/org/worldsr/Tracker.java app/src/main/java/org/worldsr/FrameStats.java app/src/main/java/org/worldsr/Latest.java app/src/main/java/org/worldsr/LensChoice.java app/src/main/java/org/worldsr/RangeFusion.java tests/FusionTest.java tests/LensChoiceTest.java tests/ProjectionTest.java tests/LatestTest.java
+javac -encoding UTF-8 -d build/check app/src/main/java/org/worldsr/Target.java app/src/main/java/org/worldsr/Tracker.java app/src/main/java/org/worldsr/Pose.java app/src/main/java/org/worldsr/Motion.java app/src/main/java/org/worldsr/Viewpoint.java tests/WalkingTest.java app/src/main/java/org/worldsr/FrameStats.java app/src/main/java/org/worldsr/Latest.java app/src/main/java/org/worldsr/LensChoice.java app/src/main/java/org/worldsr/RangeFusion.java tests/FusionTest.java tests/LensChoiceTest.java tests/ProjectionTest.java tests/LatestTest.java
 java -ea -cp build/check org.worldsr.ProjectionTest
+java -ea -cp build/check org.worldsr.WalkingTest
 java -ea -cp build/check org.worldsr.LatestTest
 java -ea -cp build/check org.worldsr.LensChoiceTest
 java -ea -cp build/check org.worldsr.FusionTest
 ```
+
+另有 tests/FloorFlowTest.java，使用 OpenCV Java 和匹配平台的原生库运行。将原生库目录加入 java.library.path，库名为 opencv_java4，并启用断言。
 
 Windows 使用 gradlew.bat。调试签名与随附 APK 不同。此处交付的 APK 使用 ECJ 3.38、Android SDK 35 的 aapt2、D8、zipalign 和 apksigner 从相同源码直接构建。Gradle 工程未端到端构建验证。
 

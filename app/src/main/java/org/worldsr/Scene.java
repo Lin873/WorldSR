@@ -31,7 +31,7 @@ final class Scene extends View {
                     Target rotated=obj.snapshot(1);
                     rotated.yaw=Tracker.wrap(obj.yaw+Math.PI/4);
                     targets.set(targets.indexOf(obj),rotated);
-                    space.show(targets);invalidate();
+                    space.show(targets,path,view);invalidate();
                 }else ((Main)getContext()).correct(obj.trackId);
                 break;
             }
@@ -78,8 +78,8 @@ final class Scene extends View {
         text(c,info[2]+(layer==0?"":"  ·  暖近冷远"),195,height-17,12,muted,true);
     }
     void arrow(Canvas c,Target a){
-        float x=195+height*space.zoom*a.x/SpaceView.depth(0,a.z);
-        float y=height*space.screenY(0,a.z);
+        float x=195+height*view.zoom*a.x/view.depth(0,a.z);
+        float y=height*view.screenY(0,a.z);
         int color=a.confidence>=.55f?blue:muted;
         c.save(); c.translate(x,y);c.rotate((float)Math.toDegrees(a.yaw));
         poly(c,color,0,-31,7,-18,2,-20,2,0,-2,0,-2,-20,-7,-18);
@@ -92,15 +92,59 @@ final class Scene extends View {
     final SpaceView space;
     boolean oriented;
     Scene(Context c,SpaceView view){super(c);space=view;}
-    void message(String s){fusionInfo="";lens="";since=0;frames=shown=0;lastShown=null;status=s;targets.clear();space.show(targets);input=second=null;labelsHit.clear();invalidate();}
-    void update(List<Target> list,Bitmap image,long ms,float tilt,int cm,boolean heading){
-        oriented=heading;
-        targets=new ArrayList<>(list);
+    private List<Target> world=Collections.emptyList();
+    private List<Pose> path=Collections.emptyList();
+    private Pose position=Pose.HOME;
+    private Viewpoint.Follow follow=new Viewpoint.Follow();
+    private Viewpoint view=new Viewpoint(Pose.HOME,Pose.HOME,SpaceView.F,0);
+    private Motion motion;
+    private int steps;
+    private boolean visual,scheduled;
+    private final Runnable animate=()->{
+        scheduled=false;
+        if(!raw&&!dual&&!demo&&motion!=null&&isAttachedToWindow())render(false);
+    };
+    private void render(boolean fresh){
+        long now=android.os.SystemClock.elapsedRealtime();
+        if(!scheduled){scheduled=true;postOnAnimation(animate);}
+        Viewpoint next=follow.tick(now,position,motion.at(now),space.zoom);
+        if(!fresh&&Math.abs(next.camera.yaw-view.camera.yaw)<.0015f&&
+                Math.abs(next.camera.pitch-view.camera.pitch)<.0015f&&
+                Math.abs(next.actor.yaw-view.actor.yaw)<.002f&&
+                Math.hypot(next.camera.x-view.camera.x,next.camera.z-view.camera.z)<.002&&
+                Math.hypot(next.actor.x-view.actor.x,next.actor.z-view.actor.z)<.002)return;
+        view=next;
+        targets=new ArrayList<>(world.size());
+        for(Target obj:world)targets.add(view.camera.local(obj));
         targets.sort((a,b)->Float.compare(b.z,a.z));
-        if(!raw)space.show(targets);
+        space.show(targets,path,view);
+        invalidate();
+    }
+    void message(String s){message(s,false);}
+    void message(String s,boolean keepPosition){
+        fusionInfo="";lens="";since=0;frames=shown=0;lastShown=null;status=s;
+        targets=new ArrayList<>();world=Collections.emptyList();
+        if(!keepPosition){
+            path=Collections.emptyList();position=Pose.HOME;steps=0;
+            follow=new Viewpoint.Follow();oriented=false;
+            view=new Viewpoint(Pose.HOME,Pose.HOME,SpaceView.F,0);
+        }
+        motion=null;space.show(targets,path,view);
+        input=second=null;labelsHit.clear();invalidate();
+    }
+    void update(List<Target> list,Bitmap image,long ms,Pose pose,int cm,Motion sensors,int count,boolean aided){
+        oriented=pose.oriented;motion=sensors;visual=aided;
+        if(count!=steps){
+            ArrayList<Pose> next=new ArrayList<>(path);
+            if(next.size()>=48)next.remove(0);
+            next.add(position);path=next;steps=count;
+        }
+        position=pose;
+        if(raw)targets=new ArrayList<>(list);
+        else {world=list;render(true);}
         input=image;
-        String pose=Float.isFinite(tilt)?"俯角 "+Math.round(Math.toDegrees(tilt))+"°  ·  镜头 "+cm+" cm":"仅按物体大小估距";
-        status=pose+"  ·  "+ms+" ms";
+        String angle=Float.isFinite(pose.pitch)?"俯角 "+Math.round(Math.toDegrees(pose.pitch))+"°":"按物体大小估距";
+        status=angle+"  ·  镜头 "+cm+" cm  ·  "+ms+" ms";
         invalidate();
     }
     void sample(){
@@ -111,7 +155,7 @@ final class Scene extends View {
             Target obj=new Target((int)row[0],0,0,1,1,1,1);
             obj.yaw=new float[]{2.65f,-1.25f,.4f,-2.35f}[targets.size()];obj.x=row[1];obj.z=row[2];targets.add(obj);
         }
-        space.show(targets);status="模拟数据";invalidate();
+        space.show(targets,path,view);status="模拟数据";invalidate();
     }
     void text(Canvas c,String s,float x,float y,float size,int color,boolean center){
         p.setColor(color);p.setTextSize(size);p.setTextAlign(center?Paint.Align.CENTER:Paint.Align.LEFT);
@@ -122,30 +166,38 @@ final class Scene extends View {
         for(int i=2;i<points.length;i+=2)path.lineTo(points[i],points[i+1]);
         path.close();p.setColor(color);c.drawPath(path,p);
     }
+    private void dot(Canvas c,float wx,float wz,int color,float radius){
+        float x=wx-view.actor.x,z=wz-view.actor.z;
+        float k=(float)(36/Math.max(6,Math.hypot(x,z)));
+        p.setColor(color);
+        c.drawCircle(331+x*k,114-z*k,radius,p);
+    }
     void radar(Canvas c){
-        p.setColor(0xedffffff);c.drawCircle(331,111,40,p);
+        // Session-up radar. Unlike the chase camera this does not rotate the map.
+        p.setColor(0xedffffff);c.drawCircle(331,114,42,p);
         p.setStyle(Paint.Style.STROKE);p.setStrokeWidth(1);
-        p.setColor(0xffd5dee9);c.drawCircle(331,111,38,p);c.drawCircle(331,111,19,p);
+        p.setColor(0xffd5dee9);c.drawCircle(331,114,40,p);c.drawCircle(331,114,20,p);
         p.setStyle(Paint.Style.FILL);
-        poly(c,0x201976ec,331,111,312,79,350,79);
-        poly(c,blue,331,105,335,115,331,113,327,115);
-        for(Target t:targets){
-            float k=(float)(35/Math.max(6,Math.hypot(t.x,t.z)));
-            p.setColor(t.opacity<1?muted:blue);
-            c.drawCircle(331+t.x*k,111-t.z*k,3,p);
-        }
+        for(Pose step:path)dot(c,step.x,step.z,0xff82b5eb,1.6f);
+        for(Target t:world)dot(c,t.x,t.z,t.opacity<1?muted:ink,3);
+        c.save();c.rotate((float)Math.toDegrees(view.actor.yaw),331,114);
+        poly(c,0x291976ec,331,114,309,82,353,82);
+        poly(c,blue,331,106,336,120,331,118,326,120);
+        c.restore();
     }
     void labels(Canvas c){
         labelsHit.clear();
         List<RectF> occupied=new ArrayList<>();
+        float selfX=view.camera.right(view.actor.x,view.actor.z);
+        float selfZ=view.camera.forward(view.actor.x,view.actor.z);
         for(int i=targets.size()-1;i>=0;i--){
             Target t=targets.get(i);
             if(t.z<=.05f)continue;
             float h=SpaceView.modelHeight(t.id);
-            float x=195+height*space.zoom*t.x/SpaceView.depth(h,t.z);
-            float y=height*space.screenY(h,t.z)-13;
+            float x=195+height*view.zoom*t.x/view.depth(h,t.z);
+            float y=height*view.screenY(h,t.z)-13;
             if(x<0||x>390||y<90)continue;
-            String label=(t.stereo?"双 · ":"")+Target.names[t.id]+(demo?"":" #"+t.trackId)+String.format(Locale.US,"  ≈%.1fm",t.z);
+            String label=(t.stereo?"双 · ":"")+Target.names[t.id]+(demo?"":" #"+t.trackId)+String.format(Locale.US,"  ≈%.1fm",Math.hypot(t.x-selfX,t.z-selfZ));
             p.setTextSize(12);
             float half=p.measureText(label)/2+8;
             x=Math.max(half+4,Math.min(386-half,x));
@@ -158,7 +210,7 @@ final class Scene extends View {
                 if(!overlap)break;
                 box.offset(0,-24);
             }
-            if(overlap||box.top<(fusionInfo.isEmpty()?75:110))continue;
+            if(overlap||box.top<(demo?75:fusionInfo.isEmpty()?108:137))continue;
             labelsHit.put(box,t);
             occupied.add(box);
             p.setColor(0xeaffffff);c.drawRoundRect(box,11,11,p);
@@ -174,10 +226,13 @@ final class Scene extends View {
         if(!raw){
             labels(c);
             if(oriented && !demo)radar(c);
-            float y=height*space.screenY(0,0);
-            p.setColor(0x241976ec);c.drawCircle(195,y,28,p);
-            poly(c,Color.WHITE,195,y-24,215,y+18,195,y+11,175,y+18);
-            poly(c,blue,195,y-18,210,y+14,195,y+8,180,y+14);
+            if(!demo&&oriented){
+                p.setColor(0xeeffffff);
+                c.drawRoundRect(19,78,278,105,13,13,p);
+                String source=steps==0?"等待步伐":visual?"步伐 + 光流":"按朝向推算";
+                text(c,String.format(Locale.CHINA,"%d 步  ·  距起点 %.1f m  ·  %s",
+                        steps,Math.hypot(view.actor.x,view.actor.z),source),148,96,13,blue,true);
+            }
         }else if(input!=null){
             float top=(height-390)/2;
             c.drawBitmap(input,null,new RectF(0,top,390,top+390),p);
@@ -197,19 +252,20 @@ final class Scene extends View {
         }
         p.setFakeBoldText(true);
         text(c,"WorldSR",22,42,26,ink,false);p.setFakeBoldText(false);
-        String view=raw?"相机识别":oriented?"第三人称 · 转向记忆":"第三人称 · 短时跟踪";
-        text(c,demo?"演示场景":view+(lens.isEmpty()?"":"  /  "+lens),23,66,13,muted,false);
+        String viewName=raw?"相机识别":oriented?"第三人称 · 空间行走":"第三人称 · 短时跟踪";
+        text(c,demo?"演示场景":viewName+(lens.isEmpty()?"":"  /  "+lens),23,66,13,muted,false);
         p.setColor(demo?0xffff9e30:blue);c.drawCircle(290,36,4,p);
         int live=0;
         for(Target t:targets)if(t.opacity==1)live++;
         text(c,live+" 个目标",303,41,14,ink,false);
-        if(targets.isEmpty() && status.endsWith("ms"))text(c,"请将后摄对准人、椅子或沙发",195,126,15,muted,true);
+        if(targets.isEmpty() && status.endsWith("ms"))text(c,"请将后摄对准人、椅子或沙发",195,165,15,muted,true);
         if(!fusionInfo.isEmpty()){
             p.setColor(0xf0ffffff);
-            c.drawRoundRect(20,79,284,105,13,13,p);
-            text(c,fusionInfo,152,97,13,0xff00735d,true);
+            float top=raw||!oriented?79:109;
+            c.drawRoundRect(20,top,278,top+26,13,13,p);
+            text(c,fusionInfo,149,top+18,13,0xff00735d,true);
         }
         text(c,status,195,height-43,14,ink,true);
-        text(c,raw&&!fusionInfo.isEmpty()?"绿色框  ·  单目 → 融合后的前向距离":arrows&&!raw?"点标签转 45°  ·  蓝色为运动估计，灰色为参考":demo?"示例布局 · 相机已关闭":raw?"本地识别  /  置信度 ≥ 42%":"淡色为历史位置  /  原地转动效果最佳",195,height-19,12,muted,true);
+        text(c,raw&&!fusionInfo.isEmpty()?"绿色框  ·  单目 → 融合后的前向距离":arrows&&!raw?"点标签转 45°  ·  蓝色为运动估计，灰色为参考":demo?"示例布局 · 相机已关闭":raw?"本地识别  /  置信度 ≥ 42%":oriented?"每格 1 米  ·  淡色为记忆  ·  高度内可调步长":"等待方向传感器  ·  暂停步行定位",195,height-19,12,muted,true);
     }
 }

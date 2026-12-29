@@ -1,0 +1,40 @@
+package org.worldsr;
+
+/** A chase camera orbiting a point on the ground. Shared by GL and Canvas. */
+final class Viewpoint {
+    static final float PIVOT=.735f, DISTANCE=4.65f;
+    final Pose camera,actor;
+    final float zoom,cos,sin,stridePhase;
+    Viewpoint(Pose camera,Pose actor,float zoom,float phase){
+        this.camera=camera;this.actor=actor;this.zoom=zoom;stridePhase=phase;
+        float angle=Math.max(.38f,Math.min(1.22f,.675f+.64f*camera.pitch));
+        cos=(float)Math.cos(angle);sin=(float)Math.sin(angle);
+    }
+    float depth(float y,float z){return DISTANCE+cos*z-sin*y;}
+    float up(float y,float z){return y*cos+z*sin;}
+    float screenY(float y,float z){return PIVOT-zoom*up(y,z)/depth(y,z);}
+
+    /** UI thread only. The avatar moves first and the camera follows with a short delay. */
+    static final class Follow {
+        private Pose actor=Pose.HOME,eye=Pose.HOME;
+        private long last;
+        private float phase;
+        Viewpoint tick(long now,Pose location,Pose live,float zoom){
+            long dt=last==0?1000:Math.max(0,Math.min(100,now-last));last=now;
+            float position=(float)(1-Math.exp(-dt/125.));
+            float turn=(float)(1-Math.exp(-dt/54.));
+            float chase=(float)(1-Math.exp(-dt/290.));
+            float x=actor.x+position*(location.x-actor.x);
+            float z=actor.z+position*(location.z-actor.z);
+            float pitch=Float.isFinite(live.pitch)?live.pitch:0;
+            double move=Math.hypot(x-actor.x,z-actor.z);
+            phase+=move*5.1;
+            actor=new Pose(x,z,live.yaw,pitch,0,live.oriented);
+            eye=new Pose(eye.x+chase*(x-eye.x),eye.z+chase*(z-eye.z),
+                    Tracker.wrap(eye.yaw+turn*Tracker.wrap(live.yaw-eye.yaw)),
+                    eye.pitch+turn*(pitch-eye.pitch),0,live.oriented);
+            float swing=(float)Math.sin(phase)*Math.min(1,(float)move*1000/Math.max(1,dt));
+            return new Viewpoint(eye,actor,zoom,swing);
+        }
+    }
+}

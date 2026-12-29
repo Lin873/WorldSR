@@ -43,7 +43,7 @@ final class Dual {
         gray[0]=new Mat();gray[1]=new Mat();
         String key="0";
         CameraCharacteristics logical=manager.getCameraCharacteristics(key);
-        realtime=Integer.valueOf(SENSOR_INFO_TIMESTAMP_SOURCE_REALTIME).equals(logical.get(SENSOR_INFO_TIMESTAMP_SOURCE));
+        owner.realtime=realtime=Integer.valueOf(SENSOR_INFO_TIMESTAMP_SOURCE_REALTIME).equals(logical.get(SENSOR_INFO_TIMESTAMP_SOURCE));
         if(!Integer.valueOf(LENS_FACING_BACK).equals(logical.get(LENS_FACING))
                 ||!logical.getPhysicalCameraIds().containsAll(Arrays.asList(ids))){
             owner.fail("后摄 0 未开放镜头 2 和 4");return;

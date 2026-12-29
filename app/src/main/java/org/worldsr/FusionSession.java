@@ -27,7 +27,8 @@ final class FusionSession {
     private volatile String disabled;
     private long wideStamp,mainStamp,arrival;
     private boolean waiting;
-    private float tilt,heading;
+    private Pose attitude;
+    private long ms;
     private final Runnable deadline=()->finish(false);
 
     FusionSession(Main.CameraRun owner,Handler converter,Handler worker,Video[] video,
@@ -46,9 +47,8 @@ final class FusionSession {
             if(index==1){
                 converter.removeCallbacks(deadline);
                 waiting=false;
-                long now=SystemClock.elapsedRealtimeNanos();
-                tilt=now-owner.sampleTime<500000000L?owner.pitch:Float.NaN;
-                heading=now-owner.headingTime<500000000L?owner.yaw:Float.NaN;
+                ms=owner.exposure(image.getTimestamp(),received);
+                attitude=owner.motion.at(ms);
                 Detector.convert(image,orientation,owner.detector.rgb,owner.detector.pixels);
                 wideStamp=image.getTimestamp();
                 arrival=received;
@@ -94,21 +94,24 @@ final class FusionSession {
                 catch(TimeoutException ignored){ /* do not reuse a late result on another image */ }
             }
             int cm=owner.heightCm();
+            Pose pose=owner.locate(attitude,ms,boxes,focal,cm);
+            float tilt=pose.pitch;
             for(Target t:boxes){
                 t.project(tilt,cm*.01f);
                 if(depth!=null)fusion.apply(t,depth,tilt);
             }
-            List<Target> tracked=owner.tracker.update(boxes,arrival/1000000,heading);
+            List<Target> tracked=owner.tracker.map(boxes,ms,pose,pose.oriented);
             boolean raw=owner.rawView();
             if(raw)boxes.removeIf(a->a.score<Tracker.ENTER);
             Bitmap frame=raw?Bitmap.createBitmap(owner.detector.pixels,320,320,Bitmap.Config.ARGB_8888):null;
             String reason=disabled!=null?disabled:!paired?"未配对或深度忙":boxes.isEmpty()?"等待目标":
                     depth==null?"深度超时":"匹配不足";
-            owner.showFusion(raw?boxes:tracked,frame,raw,arrival,tilt,heading,cm,reason);
+            owner.showFusion(raw?boxes:tracked,frame,raw,arrival,pose,cm,reason);
         }catch(Exception|LinkageError e){owner.fail("融合推理失败");}
     }
     void close(){
         converter.removeCallbacks(deadline);
+        owner.flow.close();
         owner.detector.engine.close();
         worker.post(()->{
             if(stereo!=null)stereo.close();
