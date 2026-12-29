@@ -12,7 +12,15 @@ final class Scene extends View {
     int generation,dockInset;
     float[] segments;
     long rebasedUntil;
-    boolean demo,arrows,dual;
+    boolean demo,arrows,dual,showMesh;
+    private WireMap.Mesh mesh=WireMap.Mesh.EMPTY;
+    void toggleMesh(){
+        showMesh=!showMesh;
+        if(!raw&&!dual)redrawSpace();
+    }
+    private void redrawSpace(){
+        space.show(targets,path,view,walls,showMesh?mesh:WireMap.Mesh.EMPTY);
+    }
     Bitmap second,lastShown;
     int layer,frames,shown;
     long since,primaryStamp,received;
@@ -42,7 +50,7 @@ final class Scene extends View {
                     Target rotated=obj.snapshot(1);
                     rotated.yaw=Tracker.wrap(obj.yaw+Math.PI/4);
                     targets.set(targets.indexOf(obj),rotated);
-                    space.show(targets,path,view,walls);invalidate();
+                    redrawSpace();invalidate();
                 }else ((Main)getContext()).correct(obj.trackId);
                 break;
             }
@@ -128,8 +136,9 @@ final class Scene extends View {
         if(!raw&&motion!=null)render(true);
         invalidate();
     }
-    void located(Pose pose,Motion sensors,String state,float dy,boolean valid,List<Boundaries.Wall> edges,int map){
-        boolean changed=generation!=map||walls!=edges;
+    void located(Pose pose,Motion sensors,String state,float dy,boolean valid,List<Boundaries.Wall> edges,WireMap.Mesh geometry,int map){
+        boolean changed=generation!=map||walls!=edges||mesh!=geometry;
+        mesh=geometry;
         if(generation!=map){
             generation=map;
             rebasedUntil=android.os.SystemClock.elapsedRealtime()+4000;
@@ -166,17 +175,17 @@ final class Scene extends View {
         targets=new ArrayList<>(world.size());
         for(Target obj:world)targets.add(view.camera.local(obj));
         targets.sort((a,b)->Float.compare(b.z,a.z));
-        space.show(targets,path,view,walls);
+        redrawSpace();
         invalidate();
     }
     void message(String s){
         fusionInfo="";lens="";since=0;frames=shown=0;lastShown=null;status=s;
         targets=new ArrayList<>();world=Collections.emptyList();
-        generation=0;rebasedUntil=0;segments=null;details="";rise=0;
+        generation=0;mesh=WireMap.Mesh.EMPTY;rebasedUntil=0;segments=null;details="";rise=0;
         path=Collections.emptyList();position=Pose.HOME;navigation="";walls=Collections.emptyList();active=false;
         follow=new Viewpoint.Follow();oriented=false;
         view=new Viewpoint(Pose.HOME,Pose.HOME,SpaceView.F,0);
-        motion=null;space.show(targets,path,view,walls);
+        motion=null;redrawSpace();
         input=second=null;labelsHit.clear();invalidate();
     }
     void update(List<Target> list,Bitmap image,long ms,Pose pose,int cm,Motion sensors){
@@ -189,8 +198,9 @@ final class Scene extends View {
         invalidate();
     }
     void sample(){
+        mesh=SampleRoom.create();
         space.zoom=SpaceView.F;
-        float[][] items={{62,-.7f,5},{0,1.05f,3.8f},{66,-.42f,2.7f},{72,-.42f,2.7f},{61,.78f,1.68f}};
+        float[][] items={{62,-.7f,5},{0,.58f,3.8f},{66,-.42f,2.7f},{72,-.42f,2.7f},{61,.78f,1.68f}};
         targets.clear();
         for(float[] row:items){
             Target obj=new Target((int)row[0],0,0,1,1,1,1);
@@ -198,7 +208,7 @@ final class Scene extends View {
             obj.trackId=targets.size()+1;
             obj.yaw=new float[]{2.65f,-1.25f,2.9f,2.9f,-2.35f}[targets.size()];obj.x=row[1];obj.z=row[2];targets.add(obj);
         }
-        space.show(targets,path,view,walls);status="模拟数据";invalidate();
+        redrawSpace();status="模拟数据";invalidate();
     }
     void text(Canvas c,String s,float x,float y,float size,int color,boolean center){
         p.setColor(color);p.setTextSize(size);p.setTextAlign(center?Paint.Align.CENTER:Paint.Align.LEFT);
@@ -354,6 +364,6 @@ final class Scene extends View {
         float half=Math.min(180,p.measureText(readout)/2+17);
         if(!readout.isEmpty())panel(c,195-half,bottom-57,195+half,bottom-28,14);
         text(c,readout,195,bottom-38,12.5f,ink,true);
-        text(c,raw&&!fusionInfo.isEmpty()?"绿色框  ·  单目 → 融合后的前向距离":arrows&&!raw?"点标签转 45°  ·  蓝色为运动估计，灰色为参考":demo?"示例布局 · 相机已关闭":raw?(showLines&&segments!=null?"青色长线 "+segments.length/4+" 条   ·   蓝框为识别结果":"本地识别  /  置信度 ≥ 42%"):!fusionInfo.isEmpty()?"双目测距  ·  仅转向，暂停位移":active?"每格 1 米  ·  青色为候选立面  ·  淡色为记忆":"对准有纹理的场景，缓慢横移  ·  点左上卡片看诊断",195,bottom-10,11.5f,muted,true);
+        text(c,raw&&!fusionInfo.isEmpty()?"绿色框  ·  单目 → 融合后的前向距离":arrows&&!raw?"点标签转 45°  ·  蓝色为运动估计，灰色为参考":demo?"结构示例  ·  相机已关闭":raw?(showLines&&segments!=null?"青色长线 "+segments.length/4+" 条   ·   蓝框为识别结果":"本地识别  /  置信度 ≥ 42%"):!fusionInfo.isEmpty()?"双目测距  ·  仅转向，暂停位移":active?(showMesh&&mesh.edges.isEmpty()?"对准边缘缓慢横移，积累不同视角":showMesh?"三维边 "+mesh.edges.size()+" 条   ·   局部面 "+mesh.faces.size()+" 片   ·   每格 1 米":"每格 1 米  ·  青色为候选立面  ·  淡色为记忆"):"对准有纹理的场景，缓慢横移  ·  点左上卡片看诊断",195,bottom-10,11.5f,muted,true);
     }
 }

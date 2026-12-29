@@ -46,8 +46,8 @@ public class RoomTest {
         assert filter.stationary&&filter.active();
         r[1]=.028;
         assert filter.accept(r,550,EYE,true)&&filter.published().x==0;
-        r[1]=.055;
-        assert filter.accept(r,600,EYE,true)&&filter.published().x>.05;
+        r[1]=.028+.055; // Real motion starts at the corrected origin.
+        assert filter.accept(r,600,EYE,false)&&filter.published().x>.05;
         for(int t=650;t<950;t+=25)assert !filter.weak(t,"遮挡");
         assert !filter.active()&&filter.holding();
         assert filter.accept(r,950,EYE,false)&&filter.recovered==1&&filter.generation==0;

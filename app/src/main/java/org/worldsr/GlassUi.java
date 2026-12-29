@@ -292,9 +292,10 @@ final class GlassUi {
         section("显示");
         toggle("物体方向","点空间视图的物体标签旋转 45°",scene.arrows,"arrows",()->scene.arrows=!scene.arrows);
         toggle("结构线","在单摄识别页标出检测到的长线",scene.showLines,"showLines",()->scene.showLines=!scene.showLines);
+        toggle("三维轮廓","在空间视图显示估算的边线和局部面",scene.showMesh,"showMesh",scene::toggleMesh);
         section("定位与测试");
         if(!scene.demo&&!m.fusionMode)row("定位诊断","坐标、传感器、直线和恢复记录",null,this::diagnostics);
-        row(scene.demo?"返回实拍":"演示场景",scene.demo?"重新打开相机":"关闭相机，预览桌面和物体朝向",null,m::demo);
+        row(scene.demo?"返回实拍":"演示场景",scene.demo?"重新打开相机":"关闭相机，预览柜体、台阶与桌面",null,m::demo);
         if(!scene.demo)row("手动重置","清除本次地图并重新启动相机",null,()->{
             m.skipWide=false;m.asked=false;m.switchMode(false,m.fusionMode);
         });
@@ -321,7 +322,7 @@ final class GlassUi {
         String[] metrics=parts[0].split("\n");
         if(metrics.length<8)paragraph(parts[0].isEmpty()?"等待相机读数":parts[0]);
         else{
-            paragraph(metrics[0]+"\n"+metrics[1]+"\n"+metrics[7]);
+            paragraph(metrics[0]+"\n"+metrics[1]+"\n"+metrics[7]+(metrics.length>8?"\n"+metrics[8]:""));
             section("图像与标定");
             paragraph(String.join("\n",java.util.Arrays.copyOfRange(metrics,2,7)));
         }

@@ -18,13 +18,14 @@ final class SpaceView extends GLSurfaceView implements GLSurfaceView.Renderer {
         final List<Pose> path;
         final Viewpoint view;
         final List<Boundaries.Wall> walls;
-        Frame(List<Target> objects,List<Pose> path,Viewpoint view,List<Boundaries.Wall> walls){
-            this.walls=walls;
+        final WireMap.Mesh mesh;
+        Frame(List<Target> objects,List<Pose> path,Viewpoint view,List<Boundaries.Wall> walls,WireMap.Mesh mesh){
+            this.walls=walls;this.mesh=mesh;
             this.objects=objects;this.path=path;this.view=view;
         }
     }
     private volatile Frame frame=new Frame(Collections.emptyList(),Collections.emptyList(),
-            new Viewpoint(Pose.HOME,Pose.HOME,F,0),Collections.emptyList());
+            new Viewpoint(Pose.HOME,Pose.HOME,F,0),Collections.emptyList(),WireMap.Mesh.EMPTY);
     static float modelHeight(int id){
         switch(id){
             case 0:return 1.74f;
@@ -49,8 +50,8 @@ final class SpaceView extends GLSurfaceView implements GLSurfaceView.Renderer {
         setRenderer(this);
         setRenderMode(RENDERMODE_WHEN_DIRTY);
     }
-    void show(List<Target> list,List<Pose> path,Viewpoint camera,List<Boundaries.Wall> walls){
-        frame=new Frame(new ArrayList<>(list),path,camera,walls);
+    void show(List<Target> list,List<Pose> path,Viewpoint camera,List<Boundaries.Wall> walls,WireMap.Mesh mesh){
+        frame=new Frame(new ArrayList<>(list),path,camera,walls,mesh);
         requestRender();
     }
     private int compile(int type,String code){
@@ -309,6 +310,36 @@ final class SpaceView extends GLSurfaceView implements GLSurfaceView.Renderer {
                 box(i*(wall.length-.04f)/2,0,0,.04f,h+.04f,.072f,0x367686);
         }
     }
+    private void worldVertex(WireMap.V point,int color){
+        vertex((float)point.x,(float)point.y,(float)point.z,color,1);
+    }
+    private void contours(WireMap.Mesh mesh){
+        if(mesh.edges.isEmpty()&&mesh.faces.isEmpty())return;
+        Pose eye=view.camera;
+        cosine=eye.cos;sine=-eye.sin;
+        ox=eye.right(0,0);oz=eye.forward(0,0);fade=1;
+        // Translucent patches depth-test against solid models without
+        // blocking the actor or the far edges of an open structure.
+        glDepthMask(false);
+        glEnable(GL_BLEND);
+        glBlendColor(0,0,0,.24f);
+        glBlendFunc(GL_CONSTANT_ALPHA,GL_ONE_MINUS_CONSTANT_ALPHA);
+        for(WireMap.V[] q:mesh.faces){
+            if(eye.forward((float)(q[0].x+q[2].x)*.5f,(float)(q[0].z+q[2].z)*.5f)<-.3)continue;
+            int color=Math.abs(q[0].y-q[2].y)<.10?0x33bab2:0x5496cd;
+            worldVertex(q[0],color);worldVertex(q[1],color);worldVertex(q[2],color);
+            worldVertex(q[2],color);worldVertex(q[3],color);worldVertex(q[0],color);
+        }
+        flush(GL_TRIANGLES);
+        glBlendColor(0,0,0,.86f);
+        glLineWidth(Math.max(1.6f,getWidth()/370f));
+        for(WireMap.Edge line:mesh.edges){
+            if(eye.forward((float)(line.a.x+line.b.x)*.5f,(float)(line.a.z+line.b.z)*.5f)<-.3)continue;
+            worldVertex(line.a,0x087d93);worldVertex(line.b,0x087d93);
+        }
+        flush(GL_LINES);
+        glLineWidth(1);glDisable(GL_BLEND);glDepthMask(true);
+    }
     public void onDrawFrame(GL10 unused){
         Frame current=frame;
         view=current.view;
@@ -325,5 +356,6 @@ final class SpaceView extends GLSurfaceView implements GLSurfaceView.Renderer {
         for(Target t:current.objects)if(t.z>-.85f)model(t);
         lift=0;
         flush(GL_TRIANGLES);
+        contours(current.mesh);
     }
 }

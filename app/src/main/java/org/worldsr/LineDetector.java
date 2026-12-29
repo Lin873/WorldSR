@@ -15,7 +15,7 @@ final class LineDetector {
             Imgproc.resize(image,small,new Size(),scale,scale,Imgproc.INTER_AREA);
             Imgproc.Canny(small,edges,45,115);
             Imgproc.HoughLinesP(edges,segments,1,Math.PI/180,32,
-                    .17*Math.max(small.cols(),small.rows()),9);
+                    .135*Math.max(small.cols(),small.rows()),9);
             float[] xy=new float[4*Math.min(28,segments.rows())];
             int n=0;
             for(int i=0;i<Math.min(100,segments.rows())&&n<xy.length;i++){

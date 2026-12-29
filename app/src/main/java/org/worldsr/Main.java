@@ -96,6 +96,7 @@ public class Main extends Activity {
         root.addView(stack,new LinearLayout.LayoutParams(-1,0,1));
         scene.arrows=getPreferences(MODE_PRIVATE).getBoolean("arrows",false);
         scene.showLines=getPreferences(MODE_PRIVATE).getBoolean("showLines",true);
+        scene.showMesh=getPreferences(MODE_PRIVATE).getBoolean("showMesh",true);
         ui=new GlassUi(this,stack);
         setContentView(root);
     }
@@ -272,14 +273,16 @@ public class Main extends Activity {
                 float rise=vio.height();
                 boolean active=vio.track.active();
                 boolean frozen=vio.track.holding();
+                boolean locked=active&&vio.track.stationary;
                 int generation=vio.track.generation;
                 List<Boundaries.Wall> walls=vio.room.visible;
+                WireMap.Mesh geometry=vio.wire.mesh;
                 runOnUiThread(()->{
                     if(run!=this)return;
                     scene.lens=lens.physical==null?"默认后摄":"超广角 ID "+lens.physical;
                     space.zoom=lens.physical==null?SpaceView.F:.56f;
                     scene.details=details;
-                    scene.located(pose,motion,report,rise,active,walls,generation);
+                    scene.located(pose,motion,report,rise,active,walls,geometry,generation);
                 });
                 if(detecting||now-lastDetect<85)return;
                 lastDetect=now;
@@ -298,7 +301,7 @@ public class Main extends Activity {
                         List<Target> boxes=detector.infer(focal);
                         float h=Math.max(.25f,cm*.01f+rise);
                         for(Target a:boxes)a.project(pose.pitch,h);
-                        List<Target> targets=frozen?Collections.emptyList():tracker.map(boxes,ms,pose,active,h);
+                        List<Target> targets=frozen?Collections.emptyList():tracker.map(boxes,ms,pose,active,h,locked);
                         if(raw)boxes.removeIf(a->a.score<Tracker.ENTER);
                         Bitmap bitmap=raw?Bitmap.createBitmap(detector.pixels,320,320,Bitmap.Config.ARGB_8888):null;
                         long cost=SystemClock.elapsedRealtime()-now;

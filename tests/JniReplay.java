@@ -26,6 +26,10 @@ public class JniReplay {
         ImuBuffer imu=new ImuBuffer();
         double[] result=new double[610];
         Tracking tracking=new Tracking();
+        Stillness frameCheck=new Stillness();
+        WireMap wire=new WireMap();
+        int maxEdges=0,maxFaces=0;
+        long cost=0;
         Boundaries room=new Boundaries();
         ByteBuffer gray=ByteBuffer.allocateDirect(768*480+16);
         double[] k={458.654,457.296,367.215,248.375,-.28340811,.07395907,.00019359,.0000176187114,0};
@@ -55,14 +59,21 @@ public class JniReplay {
                     if(black)afterBlank++;
                     float yaw=(float)Math.atan2(result[4],result[5]);
                     Pose attitude=new Pose(0,0,yaw,0,0,true);
-                    if(tracking.accept(result,stamp/1000000,attitude,imu.quiet(n))){
+                    gray.position(16);
+                    if(tracking.accept(result,stamp/1000000,attitude,
+                            frameCheck.matches(gray,768,752,480,stamp/1000000,imu.quiet(n)))){
                         tracked++;
                         if(tracking.generation>0&&restored<0){
-                            restored=frames;room=new Boundaries();
+                            restored=frames;room=new Boundaries();wire=new WireMap();
                         }
                         if(tracking.active()&&room.due(stamp/1000000)){
                             Structure edges=lines==null?Structure.NONE:lines.detect((ByteBuffer)gray.position(16),768,752,480);
                             room.observe(result,size,tracking.current,1.3f,stamp/1000000,edges,k);
+                            long start=System.nanoTime();
+                            wire.observe(result,size,tracking.current,1.3f,stamp/1000000,edges,k,tracking.stationary);
+                            cost+=System.nanoTime()-start;
+                            maxEdges=Math.max(maxEdges,wire.mesh.edges.size());
+                            maxFaces=Math.max(maxFaces,wire.mesh.faces.size());
                             observations++;
                             if(room.assisted>=4)withLines++;
                         }
@@ -70,7 +81,7 @@ public class JniReplay {
                     }
                 }else if(tracking.current.tracking&&tracking.weak(stamp/1000000,"blackout")){
                     NativeVio.destroy(handle);
-                    imu.restart();
+                    imu.restart();frameCheck.reset();
                     tracking.restart(stamp/1000000,"blackout");
                     handle=NativeVio.open(752,480,90,k);
                     assert tracking.holding()&&handle!=0;
@@ -80,6 +91,9 @@ public class JniReplay {
         }finally{NativeVio.destroy(handle);}
         if(extended){
             lines.close();
+            System.out.println("Peak 3D edges="+maxEdges+" faces="+maxFaces+
+                    " mean geometry ms="+cost/1e6/Math.max(observations,1));
+            assert maxEdges>0;
             System.out.println("Reinitialized frame="+restored+" supported observations="+withLines+"/"+observations);
             assert restored>=440&&withLines>0&&tracking.generation==1;
         }

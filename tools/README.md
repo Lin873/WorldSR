@@ -26,8 +26,9 @@ cmake --build "$D/linux" --target replay worldvio -j 2
 python3 tests/evaluate.py "$MAV" "$D/trajectory.csv"
 J=app/src/main/java/org/worldsr
 unzip -p "$D/opencv.aar" classes.jar > "$D/cv.jar"
-javac -encoding UTF-8 -cp "$D/cv.jar" -d "$D/classes" "$J"/{Target,Tracker,Supports,Pose,Motion,Viewpoint,ImuBuffer,Navigation,Tracking,Structure,LineDetector,Boundaries,NativeVio}.java tests/{RoomTest,LineTest,JniReplay}.java
+javac -encoding UTF-8 -cp "$D/cv.jar" -d "$D/classes" "$J"/{Target,Tracker,Supports,Pose,Motion,Viewpoint,ImuBuffer,Navigation,Tracking,Stillness,WireMap,Panels,SampleRoom,Structure,LineDetector,Boundaries,NativeVio}.java tests/{RoomTest,GeometryTest,LineTest,JniReplay}.java
 java -ea -cp "$D/classes" org.worldsr.RoomTest
+java -ea -cp "$D/classes" org.worldsr.GeometryTest
 java -ea -cp "$D/classes:$D/cv.jar" org.worldsr.LineTest "$D/libopencv_java490.so"
 LD_LIBRARY_PATH="$D:$D/linux" java -ea -Djava.library.path="$D/linux" -cp "$D/classes:$D/cv.jar" org.worldsr.JniReplay "$MAV" "$D/libopencv_java490.so"
 ```

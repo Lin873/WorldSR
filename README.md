@@ -1,33 +1,50 @@
-# WorldSR 0.8.1
+# WorldSR 0.9.0
 
 面向 Android 手机的第三人称场景感知实验。Apache-2.0 开源。蓝色人物代表持机者，网格上显示物体与行走轨迹。仅申请相机权限，不保存或上传画面。
 
-**[下载 WorldSR-v0.8.1.apk](https://raw.githubusercontent.com/Lin873/WorldSR/downloads/WorldSR-v0.8.1.apk)** · [SHA-256](https://raw.githubusercontent.com/Lin873/WorldSR/downloads/WorldSR-v0.8.1.apk.sha256)
+**[下载 WorldSR-v0.9.0.apk](https://raw.githubusercontent.com/Lin873/WorldSR/downloads/WorldSR-v0.9.0.apk)** · [SHA-256](https://raw.githubusercontent.com/Lin873/WorldSR/downloads/WorldSR-v0.9.0.apk.sha256)
 
-与 v0.8.0 同测试签名，可覆盖安装。Android 10 以上 ARM64。无需 ARCore，仅申请相机权限。
+与 v0.8.1 同测试签名，可覆盖安装。Android 10 以上 ARM64。无需 ARCore，仅申请相机权限。
 
-### v0.8.1 试用指南
+### v0.9.0 试用指南
+
+**先看结构，再看类别。** 单摄定位稳定后，保持柜子、台阶或桌子可见，缓慢横移约 30–50 cm，再稍微改变一下拍摄高度。看「识别」中的长线，再到「空间」查看能确认深度的线段和局部面。原地转动或只沿着边的方向移动时，部分线段可能无法测深。单摄默认开启三维轮廓。双摄实验和融合模式仍不建图。
+
+在「设置 → 演示场景」可以看到预设的柜体和五级台阶轮廓。这里使用人工定义的三维边、与实拍共用的面生成规则和渲染器。实拍不会套用这套形状，暂不自动判定柜子或楼梯类别。
+
 
 | 底栏 | 功能 |
 | --- | --- |
-| 空间 | 第三人称地图、轨迹、候选立面、物体和桌面高度。点左上数据卡查看定位诊断 |
+| 空间 | 第三人称地图、轨迹、候选立面、三维边线与局部面、物体和桌面高度。点左上数据卡查看定位诊断 |
 | 识别 | 当前画面的检测框与置信度。单摄可显示青色结构线，双目融合可对照校正前后的估距 |
 | 相机 | 超广角优先、默认后摄、双目融合、双摄实验、镜头标定 |
-| 设置 | 镜头离地高度、物体方向、结构线显示、定位诊断、演示和手动重置 |
+| 设置 | 镜头离地高度、物体方向、结构线与三维轮廓显示、定位诊断、演示和手动重置 |
 
 双摄实验中底栏切为「双路、深度、点云、相机」，点「相机」可改分辨率、采集策略或退出双摄。切换空间与识别视图保留当前地图。
 
 <p>
-<img src="docs/space-081.png" width="29%" alt="演示场景中的桌上笔记本与玻璃底栏">
+<img src="docs/space-090.png" width="29%" alt="演示场景中的柜体、台阶和桌上笔记本">
 <img src="docs/camera-081.png" width="29%" alt="相机模式选择">
-<img src="docs/settings-081.png" width="29%" alt="设置与定位诊断入口">
+<img src="docs/settings-090.png" width="29%" alt="设置与定位诊断入口">
 </p>
 
 上图为离屏 OpenGL 演示和 Robolectric 界面预览，展示兼容材质。设计参考 [Apple 材质指南](https://developer.apple.com/design/human-interface-guidelines/materials)、[标签栏指南](https://developer.apple.com/design/human-interface-guidelines/tab-bars)和 [Android 导航栏指南](https://developer.android.com/develop/ui/compose/components/navigation-bar)。在三维视图中，底栏低频采样其下方的 GL 画面，弹出面板取局部快照。Android 13 及以上尝试折射和模糊，Android 12 使用模糊。旧设备、无可用背景或特效不可用时使用兼容材质。只对控件背景做处理，数据与文字保持清晰。
 
 **桌面放置**　在「设置 → 演示场景」查看笔记本。实拍时请让桌子与物品同时入镜。在检测出餐桌后，程序检查物品框底边、横向范围、深度和桌面投影，将符合条件的笔记本、键鼠、手机、杯子等放在有朝向的桌面范围内。短暂漏检会保留关系。标有「桌上」的物体按 78 cm 的模型桌高渲染。该高度为先验值，实际桌高、柜顶或多层置物架尚不能自动测量。
 
-**结构线**　单摄从原始亮度图提取长线，用同一帧的相机姿态和镜头模型把三维地标投回图像。至少两条线各有多个关联点，且证据跨越立面的两侧时，允许使用较稀疏的点拟合。仍须从多个观察位置确认。重叠的近共面段沿长度方向合并。关闭「结构线」只隐藏识别页的线条。直线辅助立面提取，XRSLAM 位姿求解仍使用特征点与 IMU。
+### 从二维线到三维结构
+
+- 「识别」的青色结构线只表示图像中的长边。单摄把同一时刻的内参、畸变、XRSLAM 位姿及地标用于 WireMap。无需 EfficientDet 输出框或类别。
+- 每条线段与相机中心确定一个平面。不同视角的平面相交可恢复直线，只保留两段实际重叠的范围。若运动方向让三角测量退化，也可以用线上相隔足够远的三维地标。后续视角继续检查重投影、长度和点支持。缺少深度约束的线会留在识别页。
+- Panels 检查近似平行的三维边与连接边、面内点分布。只看到一条边时也可以结合连续观测到的分散共面点，生成范围受点分布约束的小片面。水平面和竖直面以浅青、浅蓝表示。不同高度且有进深差的台阶边不直接连成坡面。线段、面片同时最多保留 64 条、24 片。切换地图或修改镜头高度会清空这层几何。
+- 「设置 → 结构线」控制相机图像上的线。「设置 → 三维轮廓」单独控制空间叠加层。点左上数据卡可查看三维边和局部面数量，不能用数量判断精度。
+- 重复纹理、同色柜门、反光、遮挡、偏差较大的标定和位姿仍会导致误配、缺面、重复边。当前适合有直边的结构，无法恢复完整封闭模型、曲面、被挡住的墙或可靠的台阶尺寸。请勿用于导航或避障。
+
+建模思路参考 [LIMAP 的多视图线重建](https://github.com/cvg/limap) 和 [3D Line Mapping Revisited](https://arxiv.org/abs/2303.17504)。本项目以 Java 实现轻量几何处理，没有引入上述项目的运行时。曲面与不规则外形需要另一类数据，例如有深度和相机位姿后使用 [Open3D 的 TSDF 融合](https://github.com/isl-org/Open3D/blob/main/docs/jupyter/pipelines/rgbd_integration.ipynb)提取网格。
+
+**静止与重复目标**　用纹理分布和固定参考画面的亮度梯度比较，结合陀螺仪、加速度判断静止。连续满足条件后显示「静止锁定」。维持已发布位置的同时修正坐标变换，恢复移动时不会直接补回已扣除的漂移。画面太暗、缺纹理、被大面积遮挡或发生移动时无法可靠锁定。近乎重叠的同类框做去重，锁定时再根据框重叠延续编号，减少测距波动带来的重复模型。
+
+**原有候选立面**　单摄从原始亮度图提取长线，用同一帧的相机姿态和镜头模型把三维地标投回图像。至少两条线各有多个关联点，且证据跨越立面的两侧时，允许使用较稀疏的点拟合。仍须从多个观察位置确认。重叠的近共面段沿长度方向合并。关闭「结构线」只隐藏识别页的线条。直线辅助立面提取，XRSLAM 位姿求解仍使用特征点与 IMU。
 
 ### 单摄视觉惯性定位（实验）
 
@@ -39,10 +56,12 @@
 ### X100 验证方法
 
 1. 保持单摄，点「设置 → 镜头离地高度」设置镜头离地高度。对准光线充足、有纹理且远近层次明显的静态场景，缓慢左右平移约 30–50 cm，略微改变方向与速度，等到显示绿色「跟踪」。原地转动可能无法初始化。
-2. 记下起始读数。静止 10 秒，轻晃再回到同一位置。再横移约 1 米并返回，检查 X、Z 和返回误差。原地转身和俯仰时观察家具是否滑动。找有纹理的墙角，换几个位置观察青色边界。
+2. 记下起始读数。手机静放 20 秒，记录是否出现「静止锁定」、同一家具的编号和数量。轻晃再回到同一位置。再横移约 1 米并返回，检查 X、Z 和返回误差。原地转身和俯仰时观察家具是否滑动。找有纹理的墙角，换几个位置观察青色边界。
 3. 如果长时间无法初始化或频繁冻结，点左上卡片截取诊断数据，再从「相机 → 默认后摄」试一次主摄。请留意真实环境，勿用于导航或避障。
 
 ### 已完成的验证
+
+v0.9.0 在固定纹理图像下模拟了累计 1.025 米的位置漂移，随后模拟移动 6 厘米，检查静止保持及解除锁定后的连续性。两把相邻椅子和重复框在 90 次模拟检测中保持两个编号。合成几何测试覆盖无检测框的 2.8 米矩形、视差退化、单边局部面和台阶防误连。EuRoC 扩展回放检查三维边和面片输出、遮挡与恢复。离屏 OpenGL 和 Robolectric 检查演示与控制界面。上述测试无法确定 X100 的实际漂移和室内建模准确率。
 
 v0.8.1 在 Linux 桌面通过了桌面支撑与排除误放、稀疏立面和低矮表面、短时观测中断、静止小漂移、新地图切换及现有回归测试。扩展 JNI 回放在 820 帧中将第 420–439 帧置黑（从 0 计数），黑帧期间没有有效位置，恢复画面后约 1.55 秒在第 471 帧获得稳定新原点。这里使用数据集相机标定和模拟姿态。Robolectric 测试了导航和设置，旧版模拟图形引擎使用兼容显示，原始着色器在 Skia 144 通过编译。X100 的玻璃折射、帧率、定位稳定性和实际房间边界仍待实测。
 
@@ -118,7 +137,7 @@ v0.2.0 针对首版的抖动、漏检闪烁、俯仰不自然和估距偏差进�
 建议在平地上距椅子约 2.5 米处保持镜头高度不变，先静止，再慢慢俯拍并回正。让椅脚完整入镜，观察编号、图标和前向距离。短暂遮挡时图标应变淡，较长遮挡后移除。「识别」保留原始检测结果，便于和三维视图对照。
 
 1. 在系统的「关于手机」中查看 Android 版本。安装条件是 Android 10（API 29）及以上、ARM64 和后摄。系统品牌版本号与 Android API 级别不同。无需 Google Play 服务或 ARCore。
-2. 打开 WorldSR-v0.8.1.apk，按系统提示安装。仅对可信的安装来源授权。测试包使用临时签名，后续如签名变化需卸载旧版后安装。
+2. 打开 WorldSR-v0.9.0.apk，按系统提示安装。仅对可信的安装来源授权。测试包使用临时签名，后续如签名变化需卸载旧版后安装。
 3. 竖持手机并允许相机权限。对准光线充足的椅子或站立的人，尽量让目标完整入镜。画面底部的 ms 包括图像转换、推理和目标平滑。
 4. 点击「识别」核对后摄方向、类别、置信度。点击「空间」查看对应位置。目标从画面左侧移动到右侧时，图标也应向右移动。靠近目标时估算距离通常减小。
 5. 点击「设置 → 演示场景」会关闭后摄并显示固定示例。点击「设置 → 返回实拍」恢复相机。若权限被永久拒绝，在系统应用设置中允许相机，再点击「设置 → 手动重置」。
@@ -143,8 +162,9 @@ Android Studio 打开根目录，安装 JDK 17、Android SDK 35 和 Build Tools 
 ```sh
 ./gradlew :app:assembleDebug
 adb install -r app/build/outputs/apk/debug/app-debug.apk
-javac -encoding UTF-8 -d build/check app/src/main/java/org/worldsr/{Target,Tracker,Supports,Pose,Motion,Viewpoint,ImuBuffer,Navigation,Tracking,Structure,Boundaries,FrameStats,Latest,LensChoice,RangeFusion}.java tests/{WalkingTest,RoomTest,FusionTest,LensChoiceTest,ProjectionTest,LatestTest}.java
+javac -encoding UTF-8 -d build/check app/src/main/java/org/worldsr/{Target,Tracker,Supports,Pose,Motion,Viewpoint,ImuBuffer,Navigation,Tracking,Stillness,WireMap,Panels,SampleRoom,Structure,Boundaries,FrameStats,Latest,LensChoice,RangeFusion}.java tests/{WalkingTest,RoomTest,GeometryTest,FusionTest,LensChoiceTest,ProjectionTest,LatestTest}.java
 java -ea -cp build/check org.worldsr.RoomTest
+java -ea -cp build/check org.worldsr.GeometryTest
 java -ea -cp build/check org.worldsr.ProjectionTest
 java -ea -cp build/check org.worldsr.WalkingTest
 java -ea -cp build/check org.worldsr.LatestTest

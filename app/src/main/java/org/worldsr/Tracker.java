@@ -22,6 +22,12 @@ final class Tracker {
     static boolean furniture(int id){
         return id==14||id==32||id==61||id==62||id==63||id==64||id==66||id==69||id==71||id==81;
     }
+    private static float overlap(Target a,Target b){
+        float width=Math.max(0,Math.min(a.r,b.r)-Math.max(a.l,b.l));
+        float height=Math.max(0,Math.min(a.b,b.b)-Math.max(a.t,b.t));
+        float area=width*height,union=(a.r-a.l)*(a.b-a.t)+(b.r-b.l)*(b.b-b.t)-area;
+        return union>0?area/union:0;
+    }
     private static class Track {
         final int number;
         Target last;
@@ -54,8 +60,13 @@ final class Tracker {
             last=a;seen=lastOutside=now;motion(now);
             confirmed=a.score>=.72f;
         }
-        double cost(Target a,Pose pose,long now){
+        double cost(Target a,Pose pose,long now,boolean locked){
             if(used||a.id!=last.id)return Double.POSITIVE_INFINITY;
+            if(locked&&now-seen<600&&Math.abs(wrap(heading-pose.yaw))<.045){
+                float iou=overlap(last,a);
+                if(iou>.55)return -.5*iou;
+                if(iou<.08&&furniture(a.id))return Double.POSITIVE_INFINITY;
+            }
             float right=pose.right(x,z),forward=pose.forward(x,z);
             double lateral=Math.abs(wrap(Math.atan2(right,forward)-Math.atan(a.bearing)));
             double range=Math.max(.45,Math.hypot(right,forward));
@@ -68,16 +79,16 @@ final class Tracker {
             double size=Math.abs(Math.log(Math.max(.01,a.b-a.t)/Math.max(.01,last.b-last.t)));
             return lateral*Math.min(1,.52*range)+.2*vertical+.03*size+.09*distance/range;
         }
-        void accept(Target a,long now,Pose pose){
+        void accept(Target a,long now,Pose pose,boolean locked){
             float dx=pose.worldX(a.x,a.z)-x,dz=pose.worldZ(a.x,a.z)-z;
             float dt=Math.min(180,Math.max(1,now-seen));
             double distance=Math.hypot(dx,dz);
             boolean clipped=a.t<.015f||a.b>.985f;
-            boolean fixed=furniture(a.id)&&pose.oriented&&hits>=3;
+            boolean fixed=furniture(a.id)&&pose.oriented&&(hits>=3||locked&&overlap(last,a)>.55f);
             if(fixed){
                 // Keep a stable footprint. Corrections are deliberately slow and
                 // bounded, especially when the user walks or dips the phone.
-                if(!clipped&&distance>Math.max(.16,.06*a.z)){
+                if(!(locked&&overlap(last,a)>.55)&&!clipped&&distance>Math.max(.16,.06*a.z)){
                     double gain=Math.min(1-Math.exp(-dt/(a.stereo?1300.:2800.)),.034/distance);
                     x+=gain*dx;z+=gain*dz;
                 }
@@ -123,20 +134,31 @@ final class Tracker {
         return map(detections,now,pose,mapping,1.30f);
     }
     synchronized List<Target> map(List<Target> detections,long now,Pose pose,boolean mapping,float height){
+        return map(detections,now,pose,mapping,height,false);
+    }
+    synchronized List<Target> map(List<Target> detections,long now,Pose pose,boolean mapping,float height,boolean locked){
         for(Track q:tracks)q.used=false;
         tracks.removeIf(q->now-q.seen>=q.lifetime(pose,now,mapping));
         List<Target> pending=new ArrayList<>(detections);
         pending.removeIf(a->a.score<KEEP);
+        // Suppress only near-identical same-class boxes. Keep adjacent objects.
+        for(int i=0;i<pending.size();i++)for(int j=pending.size()-1;j>i;j--){
+            Target a=pending.get(i),b=pending.get(j);
+            if(a.id==b.id&&overlap(a,b)>.83f){
+                if(b.score>a.score)pending.set(i,b);
+                pending.remove(j);
+            }
+        }
         while(!pending.isEmpty()){
             double best=.235;
             Track match=null;
             Target candidate=null;
             for(Target a:pending)for(Track q:tracks){
-                double d=q.cost(a,pose,now);
+                double d=q.cost(a,pose,now,locked);
                 if(d<best){best=d;match=q;candidate=a;}
             }
             if(match==null)break;
-            match.accept(candidate,now,pose);
+            match.accept(candidate,now,pose,locked);
             pending.remove(candidate);
         }
         for(Target a:pending)if(a.score>=ENTER)tracks.add(new Track(a,now,next++,pose));

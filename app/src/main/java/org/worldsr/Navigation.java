@@ -30,9 +30,15 @@ final class Navigation {
         if(dt<0||dt>.85||Math.hypot(nextX-x,nextZ-z)>Math.min(.85,.065+3.4*dt)||
                 Math.abs(dh-height)>Math.min(.45,.06+2.6*dt)||Math.abs(Tracker.wrap(turn-yawOffset))>.32)return false;
         last=ms;
+        if(stationary&&tracking){
+            // Remove accumulated solver drift from the transform shared by
+            // camera and landmarks. Unlocking must not replay the drift.
+            startX=raw[1]-(x*c+z*s);
+            startY=raw[2]-(-x*s+z*c);
+            startH=raw[3]-height;
+            return true;
+        }
         yawOffset+=.12f*Tracker.wrap(turn-yawOffset);
-        // Bound the quiet zone so a sustained slow translation can break out.
-        if(stationary&&Math.hypot(nextX-x,nextZ-z)<.045&&Math.abs(dh-height)<.035)return true;
         if(Math.hypot(nextX-x,nextZ-z)>.012){
             x=(float)nextX;z=(float)nextZ;
         }

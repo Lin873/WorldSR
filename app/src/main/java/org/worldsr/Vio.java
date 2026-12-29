@@ -15,8 +15,11 @@ final class Vio {
     private int w,h,angle,frames,fps,features;
     private long handle,start,lastFrame;
     private boolean calibrated,rawLens,enabled;
+    private final Stillness still=new Stillness();
     final Tracking track=new Tracking();
     Boundaries room=new Boundaries();
+    WireMap wire=new WireMap();
+    private int lastCm;
     private LineDetector detector;
     private Structure lines=Structure.NONE;
     private boolean lineError;
@@ -39,6 +42,7 @@ final class Vio {
                 String.format(Locale.US,"\nfx %.1f   fy %.1f   cx %.1f   cy %.1f",k[0],k[1],k[2],k[3])+
                 "\n相机与 IMU 外参按安装方向近似"+
                 "\n"+(lineError?"直线检测不可用":"长线 "+lines.count()+" 条   关联地标 "+room.assisted+" 个")+
+                "\n三维边 "+wire.mesh.edges.size()+" 条   局部面 "+wire.mesh.faces.size()+" 片"+
                 "\n\n"+track.log();
     }
     void configure(SingleCamera lens,CameraCharacteristics info,CameraCharacteristics logical,
@@ -90,7 +94,7 @@ final class Vio {
     }
     private void interrupt(long ms,String reason){
         if(handle!=0){NativeVio.destroy(handle);handle=0;}
-        imu.restart();lastFrame=0;
+        imu.restart();still.reset();lastFrame=0;
         track.restart(ms,reason);
         state="自动重建 · 缓慢横移";
     }
@@ -137,12 +141,16 @@ final class Vio {
             features=(int)result[0];
             int generation=track.generation;
             if(used<0)interrupt(ms,"求解异常");
-            else if(used>0&&track.accept(result,ms,attitude,imu.quiet(n))){
-                if(generation!=track.generation)room=new Boundaries();
-                state=track.active()?(track.stationary?"静稳":"跟踪"):track.rebuilding()?"自动重建":"稳定中";
+            else if(used>0&&track.accept(result,ms,attitude,
+                    still.matches(data,plane.getRowStride(),w,h,ms,imu.quiet(n)))){
+                if(generation!=track.generation||cm!=lastCm){
+                    room=new Boundaries();wire=new WireMap();lastCm=cm;
+                }
+                state=track.active()?(track.stationary?"静止锁定":"跟踪"):track.rebuilding()?"自动重建":"稳定中";
                 if(track.active()&&room.due(ms)){
                     detect(plane,stamp);
                     room.observe(result,used,track.current,cm*.01f,ms,lines,k);
+                    wire.observe(result,used,track.current,cm*.01f,ms,lines,k,track.stationary);
                 }
             }else if(track.current.tracking||used>0){
                 weak(ms,used==0?"特征不足":"位姿异常");

@@ -64,12 +64,14 @@ final class ImuBuffer {
     }
     boolean quiet(int n){
         if(n<2)return false;
+        double turns=0,forces=0;
         for(int i=0;i<n*7;i+=7){
             double spin=rows[i+1]*rows[i+1]+rows[i+2]*rows[i+2]+rows[i+3]*rows[i+3];
             double g=Math.sqrt(rows[i+4]*rows[i+4]+rows[i+5]*rows[i+5]+rows[i+6]*rows[i+6]);
-            if(spin>.025*.025||Math.abs(g-9.81)>.16)return false;
+            if(spin>.060*.060||Math.abs(g-9.81)>.42)return false;
+            turns+=spin;forces+=(g-9.81)*(g-9.81);
         }
-        return true;
+        return turns<n*.022*.022&&forces<n*.15*.15;
     }
     void restart(){last=origin=0;}
 }
