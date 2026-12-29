@@ -15,6 +15,18 @@ final class Dual {
     private final Main.CameraRun owner;
     private final ImageReader[] readers=new ImageReader[2];
     private final int[] angles=new int[2];
+    private final HandlerThread convertThread=new HandlerThread("Preview",android.os.Process.THREAD_PRIORITY_DISPLAY);
+    private Handler converter;
+    private final List<Latest<Frame>> slots=Arrays.asList(new Latest<>(),new Latest<>());
+    private static final class Frame{
+        final Image image;
+        final long received;
+        final int mode;
+        Frame(Image image,long received,int mode){
+            this.image=image;this.received=received;this.mode=mode;
+        }
+    }
+    volatile boolean configured;
     private final Bitmap[] preview=new Bitmap[2];
     private final long[] drawn=new long[2];
     private final FrameStats stats=new FrameStats();
@@ -25,6 +37,7 @@ final class Dual {
     void open(CameraManager manager) throws CameraAccessException {
         System.loadLibrary("opencv_java4");
         org.opencv.core.Core.setNumThreads(2);
+        convertThread.start();converter=new Handler(convertThread.getLooper());
         thread.start();worker=new Handler(thread.getLooper());
         gray[0]=new Mat();gray[1]=new Mat();
         String key="0";
@@ -55,7 +68,7 @@ final class Dual {
         for(int i=0;i<2;i++){
             streams[i]=new Video(size.getWidth(),size.getHeight());
             final int index=i;
-            ImageReader r=ImageReader.newInstance(size.getWidth(),size.getHeight(),ImageFormat.YUV_420_888,3);
+            ImageReader r=ImageReader.newInstance(size.getWidth(),size.getHeight(),ImageFormat.YUV_420_888,4);
             readers[i]=r;
             r.setOnImageAvailableListener(src->receive(index,src),owner.handler);
             OutputConfiguration config=new OutputConfiguration(r.getSurface());
@@ -77,16 +90,35 @@ final class Dual {
         if(rate!=null)b.set(CaptureRequest.CONTROL_AE_TARGET_FPS_RANGE,rate);
         if(distortionOff)b.set(CaptureRequest.DISTORTION_CORRECTION_MODE,DISTORTION_CORRECTION_MODE_OFF);
         for(ImageReader r:readers)b.addTarget(r.getSurface());
-        device.createCaptureSession(new SessionConfiguration(SessionConfiguration.SESSION_REGULAR,
+        CaptureRequest request=b.build();
+        SessionConfiguration cfg=new SessionConfiguration(SessionConfiguration.SESSION_REGULAR,
                 outputs,task->owner.handler.post(task),new CameraCaptureSession.StateCallback(){
             public void onConfigured(CameraCaptureSession session){
                 if(owner.closed){session.close();return;}
-                try{session.setRepeatingRequest(b.build(),null,owner.handler);}
+                configured=true;
+                try{
+                    if(owner.bounded){
+                        // Two requests in flight. Refill on completed results only.
+                        session.capture(request,refill,owner.handler);
+                        session.capture(request,refill,owner.handler);
+                    }else session.setRepeatingRequest(request,null,owner.handler);
+                }
                 catch(Exception e){owner.fail("双路请求被拒绝");}
             }
             public void onConfigureFailed(CameraCaptureSession session){owner.fail("系统拒绝此双路组合");}
-        }));
+        });
+        device.createCaptureSession(cfg);
     }
+    private final CameraCaptureSession.CaptureCallback refill=new CameraCaptureSession.CaptureCallback(){
+        @Override public void onCaptureCompleted(CameraCaptureSession s,CaptureRequest request,TotalCaptureResult result){
+            if(owner.closed)return;
+            try{s.capture(request,this,owner.handler);}
+            catch(CameraAccessException|RuntimeException e){owner.fail("无法续发双路请求");}
+        }
+        @Override public void onCaptureFailed(CameraCaptureSession s,CaptureRequest request,CaptureFailure failure){
+            if(!owner.closed)owner.fail("限队列请求失败");
+        }
+    };
     private void watch(){
         if(owner.closed)return;
         for(int i=0;i<2;i++){
@@ -107,7 +139,7 @@ final class Dual {
     private volatile String report="等待已配对帧";
     private volatile Bitmap map;
     private volatile long completed;
-    private long sent,lastTask,primaryStamp;
+    private long lastTask,primaryStamp,primaryReceived;
     private boolean realtime;
     private boolean distortionOff;
     private void submit(long now,int mode){
@@ -139,38 +171,74 @@ final class Dual {
     private int previousMode=-1;
     private void receive(int index,ImageReader source){
         if(owner.closed)return;
-        try(Image image=source.acquireLatestImage()){
+        try{
+            Image image=source.acquireLatestImage();
             if(image==null)return;
-            long now=SystemClock.elapsedRealtime();
-            stats.record(index,image.getTimestamp(),now);
-            int mode=owner.viewMode;
+            long arrival=SystemClock.elapsedRealtimeNanos();
+            synchronized(stats){stats.record(index,image.getTimestamp(),arrival/1000000);}
+            Latest<Frame> slot=slots.get(index);
+            Frame old=slot.replace(new Frame(image,arrival,owner.viewMode));
+            if(old!=null)old.image.close();
+            if(slot.schedule())converter.post(()->process(index));
+        }catch(RuntimeException e){owner.fail("取帧异常 "+e.getClass().getSimpleName());}
+    }
+    private void process(int index){
+        Frame frame=slots.get(index).take();
+        if(frame==null)return;
+        int mode=frame.mode;
+        long now=frame.received/1000000;
+        boolean draw;
+        try(Image image=frame.image){
+            if(owner.closed||mode!=owner.viewMode)return;
             if(mode!=previousMode){
                 completed=0;map=null;stamp[0]=stamp[1]=0;
                 preview[0]=preview[1]=null;previousMode=mode;
             }
             boolean color=mode==0||index==0;
-            boolean draw=color && now-drawn[index]>=30;
+            draw=color && now-drawn[index]>=30;
             if(!draw && (mode==0||busy||now-lastTask<120))return;
             streams[index].read(image,draw);
             stamp[index]=image.getTimestamp();
+            if(draw&&index==0){
+                primaryStamp=realtime?image.getTimestamp():0;
+                primaryReceived=frame.received;
+            }
+        }catch(RuntimeException|LinkageError e){owner.fail("图像复制失败");return;}
+        // Camera buffers have been released before any conversion or depth work.
+        try{
             submit(now,mode);
             if(draw){
-                if(index==0)primaryStamp=realtime?image.getTimestamp():0;
                 preview[index]=streams[index].bitmap(angles[index]);
                 drawn[index]=now;
             }
-            if(preview[0]==null||mode==0&&preview[1]==null||now-sent<20)return;
-            sent=now;
-            String gap=stats.paired==0||now-stats.paired>1200?"未配对":
-                    String.format(Locale.US,"%.2f ms",stats.gap);
-            boolean recent=completed!=0&&now-completed<900;
+            if(preview[0]==null||mode==0&&preview[1]==null)return;
+            // Never let an earlier secondary output suppress a fresher primary.
+            if(!draw && mode==0)return;
+            double delta;
+            float fps0,fps1;
+            synchronized(stats){
+                delta=stats.paired==0||now-stats.paired>1200?Double.NaN:stats.gap;
+                fps0=stats.fps[0];fps1=stats.fps[1];
+            }
+            String gap=Double.isNaN(delta)?"未配对":String.format(Locale.US,"%.2f ms",delta);
+            boolean recent=completed!=0&&SystemClock.elapsedRealtime()-completed<900;
             String layer=mode==0?"两路彩色预览":recent?report:"等待帧差 ≤ 8 ms 的图像";
             owner.display(preview[0],mode==0?preview[1]:recent?map:null,String.format(Locale.US,
-                    "ID 2  ·  %.1f FPS|ID 4  ·  %.1f FPS|%s  ·  帧差 %s|%s",stats.fps[0],stats.fps[1],size,gap,layer),mode,primaryStamp);
+                    "ID 2  ·  %.1f FPS|ID 4  ·  %.1f FPS|%s  ·  帧差 %s|%s",fps0,fps1,size,gap,layer),
+                    mode,primaryStamp,primaryReceived);
         }catch(Exception|LinkageError e){owner.fail("双路预览异常 "+e.getClass().getSimpleName());}
     }
     void close(){
+        for(ImageReader r:readers)if(r!=null)r.setOnImageAvailableListener(null,null);
+        for(Latest<Frame> slot:slots){
+            Frame old=slot.take();
+            if(old!=null)old.image.close();
+        }
+        if(converter!=null)converter.post(this::releaseStreams);
+    }
+    private void releaseStreams(){
         for(ImageReader r:readers)if(r!=null)r.close();
+        convertThread.quitSafely();
         for(Video v:streams)if(v!=null)v.close();
         if(worker!=null)worker.post(()->{
             if(stereo!=null)stereo.close();

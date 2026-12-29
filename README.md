@@ -1,10 +1,18 @@
-# WorldSR 0.5.0
+# WorldSR 0.5.1
 
 面向 Android 手机的第三人称场景感知实验。Apache-2.0 开源。灰白网格上的蓝色箭头代表持机者，前方显示后摄当前视野中的物体。仅申请相机权限，不保存或上传画面。
 
-**[下载 WorldSR-v0.5.0.apk](https://raw.githubusercontent.com/Lin873/WorldSR/downloads/WorldSR-v0.5.0.apk)** · [SHA-256](https://raw.githubusercontent.com/Lin873/WorldSR/downloads/WorldSR-v0.5.0.apk.sha256)
+**[下载 WorldSR-v0.5.1.apk](https://raw.githubusercontent.com/Lin873/WorldSR/downloads/WorldSR-v0.5.1.apk)** · [SHA-256](https://raw.githubusercontent.com/Lin873/WorldSR/downloads/WorldSR-v0.5.1.apk.sha256)
 
-沿用 v0.4.0 的测试签名，支持覆盖安装。Android 10+、ARM64。双摄实验针对逻辑后摄 0 与物理 ID 2、4。
+与 v0.5.0 使用相同测试签名，可覆盖安装。针对 X100 双路预览约一秒的延迟，新增两种可对比的采集策略。真机降幅待验证。
+
+- 默认「低延迟」最多同时提交两条未完成的双摄请求。收到完整结果后补发，可能牺牲帧率。配置完成后若请求失败或断流，尝试自动回到连续采集。
+- 两路采集与预览转换分线程运行，每路只保留最新待处理帧。复制像素后立即归还图像缓冲区，界面刷新时也只取最新画面。
+- 「取帧前」从主摄图像时间戳算到应用拿到图像，包含相机处理、排队和回调调度。「应用」从拿到图像算到开始绘制。两者都不包含屏幕刷新。时钟不可比时取帧前显示 —。数字针对上方主摄预览，不能代表下方异步深度结果的延迟。
+
+### X100 复测
+
+点击「多摄」→「试双摄 2 + 4」，保持默认流畅分辨率。先在「双路」停留 10 秒，挥手观察跟随性并截图。点右下角「切连续」，等待相机重启，重复一次。看顶部当前模式、总时间、取帧前、应用和帧率。切换会回到双路页。两种模式都保留深度和点云入口。
 
 ### 测试双摄
 
@@ -40,7 +48,7 @@ v0.2.0 针对首版的抖动、漏检闪烁、俯仰不自然和估距偏差进�
 建议在平地上距椅子约 2.5 米处保持镜头高度不变，先静止，再慢慢俯拍并回正。让椅脚完整入镜，观察编号、图标和前向距离。短暂遮挡时图标应变淡，较长遮挡后移除。「识别框」保留原始检测结果，便于和三维视图对照。
 
 1. 在系统的「关于手机」中查看 Android 版本。安装条件是 Android 10（API 29）及以上、ARM64 和后摄。系统品牌版本号与 Android API 级别不同。无需 Google Play 服务或 ARCore。
-2. 打开 WorldSR-v0.5.0.apk，按系统提示安装。仅对可信的安装来源授权。测试包使用临时签名，后续如签名变化需卸载旧版后安装。
+2. 打开 WorldSR-v0.5.1.apk，按系统提示安装。仅对可信的安装来源授权。测试包使用临时签名，后续如签名变化需卸载旧版后安装。
 3. 竖持手机并允许相机权限。对准光线充足的椅子或站立的人，尽量让目标完整入镜。画面底部的 ms 包括图像转换、推理和目标平滑。
 4. 点击「识别框」核对后摄方向、类别、置信度。点击「三维视图」查看对应位置。目标从画面左侧移动到右侧时，图标也应向右移动。靠近目标时估算距离通常减小。
 5. 点击「演示」会关闭后摄并显示固定示例。点击「返回实拍」恢复相机。若权限被永久拒绝，在系统应用设置中允许相机，再点击「重试」。
@@ -64,8 +72,9 @@ Android Studio 打开根目录，安装 JDK 17、Android SDK 35 和 Build Tools 
 ```sh
 ./gradlew :app:assembleDebug
 adb install -r app/build/outputs/apk/debug/app-debug.apk
-javac -encoding UTF-8 -d build/check app/src/main/java/org/worldsr/Target.java app/src/main/java/org/worldsr/Tracker.java app/src/main/java/org/worldsr/FrameStats.java tests/ProjectionTest.java
+javac -encoding UTF-8 -d build/check app/src/main/java/org/worldsr/Target.java app/src/main/java/org/worldsr/Tracker.java app/src/main/java/org/worldsr/FrameStats.java app/src/main/java/org/worldsr/Latest.java tests/ProjectionTest.java tests/LatestTest.java
 java -ea -cp build/check org.worldsr.ProjectionTest
+java -ea -cp build/check org.worldsr.LatestTest
 ```
 
 Windows 使用 gradlew.bat。调试签名与随附 APK 不同。此处交付的 APK 使用 ECJ 3.38、Android SDK 35 的 aapt2、D8、zipalign 和 apksigner 从相同源码直接构建。Gradle 工程未端到端构建验证。

@@ -12,9 +12,11 @@ final class Scene extends View {
     boolean demo,arrows,dual;
     Bitmap second,lastShown;
     int layer,frames,shown;
-    long since,primaryStamp;
+    long since,primaryStamp,received;
+    boolean bounded;
     final Map<RectF,Target> labelsHit=new LinkedHashMap<>();
-    void preview(Bitmap a,Bitmap b,String stats,long timestamp){
+    void preview(Bitmap a,Bitmap b,String stats,long timestamp,long arrival,boolean limited){
+        received=arrival;bounded=limited;
         primaryStamp=timestamp;
         input=a;second=b;status=stats;invalidate();
     }
@@ -48,15 +50,20 @@ final class Scene extends View {
         if(now-since>=1000){
             shown=Math.round(1000f*frames/(now-since));frames=0;since=now;
         }
-        long ms=(android.os.SystemClock.elapsedRealtimeNanos()-primaryStamp)/1000000;
-        String latency=primaryStamp>0&&ms>=0&&ms<5000?" · "+ms+" ms":"";
+        long draw=android.os.SystemClock.elapsedRealtimeNanos();
+        long ms=(draw-primaryStamp)/1000000;
+        long pre=(received-primaryStamp)/1000000;
+        String before=primaryStamp>0 && received>=primaryStamp?pre+"":"—";
+        String timing=(bounded?"低延迟":"连续")+"  ·  取帧前 "+before+" ms  ·  应用 "+Math.max(0,(draw-received)/1000000)+" ms";
+        String latency=primaryStamp>0&&draw>=primaryStamp?" · "+ms+" ms":"";
         text(c,"主画面 "+shown+" FPS"+latency,288,32,12,muted,true);
         String[] info=status.split("[|]");
         text(c,info[0]+"     /     "+info[1],195,60,13,blue,true);
-        float side=(height-148)/2;
+        text(c,timing,195,80,12,muted,true);
+        float side=(height-170)/2;
         for(int i=0;i<2;i++){
             Bitmap frame=i==0?input:second;
-            float mid=73+side/2+i*(side+10);
+            float mid=95+side/2+i*(side+10);
             if(frame==null){text(c,"暂无深度数据",195,mid,14,muted,true);continue;}
             float ratio=Math.min(368f/frame.getWidth(),side/frame.getHeight());
             float w=frame.getWidth()*ratio/2,h=frame.getHeight()*ratio/2;

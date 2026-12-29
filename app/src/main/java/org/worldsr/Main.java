@@ -33,7 +33,8 @@ public class Main extends Activity {
     }
     CameraRun run;
     boolean resumed,asked;
-    Button mode,demo,multi,arrows,height;
+    Button mode,demo,multi,arrows,height,policy;
+    boolean limited=true;
     boolean high;
     int layer;
     void layer(int index){
@@ -58,6 +59,7 @@ public class Main extends Activity {
         layer=scene.layer=0;
         for(Button b:new Button[]{mode,demo,height})b.setTextColor(0xff1469ce);
         if(enable)mode.setTextColor(0xff18232f);
+        policy.setText(enable?(limited?"切连续":"切低延迟"):"重试");
         multi.setText(enable?"退出双摄":"多摄");
         CameraRun old=run;
         Runnable resume=()->{if(seq==switchSeq)start();};
@@ -125,7 +127,8 @@ public class Main extends Activity {
                     high=false;switchMode(true);
                 }).show();
         });
-        button(controls,"重试",v->{
+        policy=button(controls,"重试",v->{
+            if(dualMode){limited=!limited;switchMode(true);return;}
             if(scene.demo){demo.performClick();return;}
             asked=false;switchMode(false);
         });
@@ -171,13 +174,15 @@ public class Main extends Activity {
         final Dual dual=dualMode?new Dual(this):null;
         final boolean hd=high;
         volatile int viewMode=layer;
-        volatile boolean pending;
-        void display(Bitmap a,Bitmap b,String stats,int index,long timestamp){
-            if(pending)return;
-            pending=true;
-            runOnUiThread(()->{
-                pending=false;
-                if(run==this && layer==index)scene.preview(a,b,stats,timestamp);
+        final boolean bounded=limited;
+        final Latest<Runnable> screen=new Latest<>();
+        void display(Bitmap a,Bitmap b,String stats,int index,long timestamp,long received){
+            screen.replace(()->{
+                if(run==this && layer==index)scene.preview(a,b,stats,timestamp,received,bounded);
+            });
+            if(screen.schedule())scene.postOnAnimation(()->{
+                Runnable latest=screen.take();
+                if(latest!=null)latest.run();
             });
         }
         Detector detector;
@@ -291,7 +296,11 @@ public class Main extends Activity {
         void fail(String text){
             runOnUiThread(()->{
                 if(run!=this)return;
-                if(dual!=null){
+                if(dual!=null && bounded && dual.configured){
+                    limited=false;
+                    switchMode(true);
+                    Toast.makeText(Main.this,text+"，切回连续采集",Toast.LENGTH_LONG).show();
+                }else if(dual!=null){
                     high=false;
                     switchMode(hd);
                     Toast.makeText(Main.this,text+(hd?"，退回流畅档":"，正在恢复单摄"),Toast.LENGTH_LONG).show();
