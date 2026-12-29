@@ -25,11 +25,16 @@ final class CameraInfo {
                         text.append("内参 ").append(m.get(LENS_INTRINSIC_CALIBRATION)!=null?"有":"无");
                         text.append("  外参 ").append(m.get(LENS_POSE_ROTATION)!=null && m.get(LENS_POSE_TRANSLATION)!=null?"有":"无");
                         text.append("  YUV ").append(m.get(SCALER_STREAM_CONFIGURATION_MAP).getOutputSizes(ImageFormat.YUV_420_888)!=null?"有":"无");
+                        text.append("\n内参 ").append(Arrays.toString(m.get(LENS_INTRINSIC_CALIBRATION)));
+                        text.append("\n旋转 ").append(Arrays.toString(m.get(LENS_POSE_ROTATION)));
+                        text.append("\n平移 m ").append(Arrays.toString(m.get(LENS_POSE_TRANSLATION)));
+                        text.append("\n畸变 ").append(Arrays.toString(m.get(LENS_DISTORTION)));
+                        text.append("\n参考系 ").append(m.get(LENS_POSE_REFERENCE)).append("\n");
                     }catch(Exception unavailable){text.append("  参数不可读");}
                     text.append("\n");
                 }
             }
         }catch(Exception e){text.append("无法枚举镜头，请检查相机权限。");}
-        return text+"\n仅读取系统公开的参数。物理 ID 为空时，系统未通过该相机公开多摄。参数可读也不保证能同时出流。";
+        return text+"\n双摄实验暂停识别，尝试后摄 0 的物理镜头 2 和 4。物理 ID 为空时，系统未通过该相机公开多摄。参数可读也不保证能同时出流。";
     }
 }

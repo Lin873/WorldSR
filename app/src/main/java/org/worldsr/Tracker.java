@@ -8,6 +8,12 @@ final class Tracker {
     private final List<Track> tracks=new ArrayList<>();
     private int next=1;
     private boolean oriented;
+    void rotate(int number){
+        for(Track q:tracks)if(q.last.trackId==number){
+            q.facing=wrap(q.facing+Math.PI/4);
+            q.confidence=0;
+        }
+    }
     static float wrap(double angle){
         return (float)Math.atan2(Math.sin(angle),Math.cos(angle));
     }
@@ -20,11 +26,33 @@ final class Tracker {
         boolean confirmed,used,turnedAway;
         float direction,depth,heading;
         int hits=1;
+        // Relative horizontal world coordinates. No translation estimate is available.
+        float facing,anchorX,anchorZ,confidence;
+        long anchorTime;
+        void motion(Target a,float yaw,long now){
+            float x=(float)(a.x*Math.cos(yaw)+a.z*Math.sin(yaw));
+            float z=(float)(a.z*Math.cos(yaw)-a.x*Math.sin(yaw));
+            if(hits==1)facing=wrap(yaw+Math.PI); // unknown pose, initially toward observer
+            if(a.id!=0 && a.id!=1 && a.id!=2 && a.id!=3 && a.id!=5 && a.id!=7)return;
+            long elapsed=now-anchorTime;
+            if(hits>1 && elapsed<240)return;
+            if(hits>1 && elapsed<=650 && now-seen<400){
+                float dx=x-anchorX,dz=z-anchorZ;
+                double travel=Math.hypot(dx,dz);
+                if(travel>Math.max(.115,.045*depth) && travel<elapsed*.018){
+                    float error=wrap(Math.atan2(dx,dz)-facing);
+                    facing=wrap(facing+error*(1-Math.exp(-elapsed/245.0)));
+                    confidence=Math.min(1,confidence+.34f);
+                }else confidence*=.55f;
+            }else confidence=0;
+            anchorX=x;anchorZ=z;anchorTime=now;
+        }
         Track(Target a,long now,int number,float yaw){
             heading=yaw;
             a.trackId=number;
             last=a; seen=now;
             direction=a.bearing; depth=a.z;
+            motion(a,yaw,now);
             confirmed=a.score>=.72f;
         }
         double cost(Target a,float yaw,long now){
@@ -56,6 +84,7 @@ final class Tracker {
             }
             a.trackId=last.trackId;
             a.z=depth; a.x=direction*depth;
+            motion(a,yaw,now);
             last=a; seen=now; used=true; confirmed=true;
         }
     }
@@ -106,6 +135,8 @@ final class Tracker {
             double delta=q.heading-yaw;
             out.x=(float)(q.last.x*Math.cos(delta)+q.last.z*Math.sin(delta));
             out.z=(float)(q.last.z*Math.cos(delta)-q.last.x*Math.sin(delta));
+            out.yaw=wrap(q.facing-yaw);
+            out.confidence=q.confidence*alpha;
             result.add(out);
         }
         return result;

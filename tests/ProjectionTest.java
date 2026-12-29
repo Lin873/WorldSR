@@ -67,6 +67,43 @@ public class ProjectionTest {
             fixed.update(Collections.emptyList(),400,yaw);
             assert fixed.update(Collections.emptyList(),1000,yaw).isEmpty();
         }
+        Tracker turns=new Tracker();
+        Target base=turns.update(Collections.singletonList(chair(.5f,1)),0,0).get(0);
+        turns.rotate(base.trackId);
+        Target manual=turns.update(Collections.emptyList(),100,.2f).get(0);
+        assert Math.abs(Tracker.wrap(manual.yaw-base.yaw+.2-Math.PI/4))<.0001;
+        assert manual.confidence==0;
+        Tracker moving=new Tracker();
+        Target pedestrian=null;
+        for(int i=0;i<=12;i++){
+            float x=.27f+i*.04f;
+            pedestrian=frame(moving,i*100,new Target(0,x-.05f,.15f,x+.05f,.7f,1,.7f)).get(0);
+        }
+        assert Math.abs(pedestrian.yaw-Math.PI/2)<.15 && pedestrian.confidence>.55;
+        Tracker still=new Tracker();
+        for(int i=0;i<12;i++){
+            float yaw=i*.025f;
+            Target person=new Target(0,.43f,.1f,.57f,.55f,1,.7f);
+            person.bearing=(float)-Math.tan(yaw);
+            person.z=2*(float)Math.cos(yaw);person.x=person.bearing*person.z;
+            Target view=still.update(Collections.singletonList(person),i*100,yaw).get(0);
+            assert view.confidence==0;
+            assert Math.abs(Tracker.wrap(view.yaw+yaw-Math.PI))<.001;
+        }
+        FrameStats stats=new FrameStats();
+        for(int i=1;i<=25;i++){
+            stats.record(0,i*50000000L,i*50);
+            stats.record(1,i*50000000L+3200000,i*50+7);
+        }
+        assert Math.abs(stats.gap-3.2)<1e-5;
+        assert stats.fps[0]==20 && stats.fps[1]==20;
+        FrameStats delayed=new FrameStats();
+        delayed.record(0,100000000L,1);
+        delayed.record(0,133000000L,2);
+        delayed.record(1,134000000L,3);
+        delayed.record(0,166000000L,4);
+        assert delayed.gap==1;
+        System.out.println("Manual yaw, moving target, stationary turn, timestamp pairing and FPS OK");
         System.out.println("Yaw, reacquisition, wraparound and memory expiry OK");
         System.out.println("Pitch, range fusion, jitter, dropout, expiry and association OK");
     }

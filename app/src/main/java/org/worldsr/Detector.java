@@ -28,13 +28,13 @@ final class Detector {
         outputs.put(0,boxes); outputs.put(1,ids); outputs.put(2,scores); outputs.put(3,count);
     }
     static int clamp(int c){return Math.max(0,Math.min(255,c));}
-    List<Target> detect(Image image,int angle,float focal){
+    static void convert(Image image,int angle,ByteBuffer rgb,int[] pixels){
         Image.Plane[] p=image.getPlanes();
         ByteBuffer y=p[0].getBuffer(),u=p[1].getBuffer(),v=p[2].getBuffer();
         int sy=p[0].getRowStride(),su=p[1].getRowStride(),sv=p[2].getRowStride();
         int du=p[1].getPixelStride(),dv=p[2].getPixelStride();
         int w=image.getWidth(),h=image.getHeight(),side=Math.max(w,h);
-        rgb.clear();
+        if(rgb!=null)rgb.clear();
         for(int j=0;j<320;j++) for(int i=0;i<320;i++){
             int a=i*side/320,b=j*side/320;
             int col=(angle==90?b:angle==270?side-1-b:angle==180?side-1-a:a)-(side-w)/2;
@@ -48,9 +48,12 @@ final class Detector {
                 green=clamp((lum-100*cb-208*cr+128)>>8);
                 blue=clamp((lum+516*cb+128)>>8);
             }
-            rgb.put((byte)red).put((byte)green).put((byte)blue);
+            if(rgb!=null)rgb.put((byte)red).put((byte)green).put((byte)blue);
             pixels[j*320+i]=0xff000000|(red<<16)|(green<<8)|blue;
         }
+    }
+    List<Target> detect(Image image,int angle,float focal){
+        convert(image,angle,rgb,pixels);
         rgb.rewind();
         engine.runForMultipleInputsOutputs(new Object[]{rgb},outputs);
         ArrayList<Target> results=new ArrayList<>();

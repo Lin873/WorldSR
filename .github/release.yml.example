@@ -19,7 +19,7 @@ jobs:
       - name: Check version and projection
         run: |
           [[ "$GITHUB_REF_NAME" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
-          javac -encoding UTF-8 -d build/check app/src/main/java/org/worldsr/Target.java app/src/main/java/org/worldsr/Tracker.java tests/ProjectionTest.java
+          javac -encoding UTF-8 -d build/check app/src/main/java/org/worldsr/Target.java app/src/main/java/org/worldsr/Tracker.java app/src/main/java/org/worldsr/FrameStats.java tests/ProjectionTest.java
           java -ea -cp build/check org.worldsr.ProjectionTest
       - name: Build APK
         run: |

@@ -33,7 +33,29 @@ public class Main extends Activity {
     }
     CameraRun run;
     boolean resumed,asked;
-    Button mode,demo;
+    Button mode,demo,multi,arrows;
+    boolean dualMode;
+    int switchSeq;
+    void switchMode(boolean enable){
+        int seq=++switchSeq;
+        dualMode=scene.dual=enable;
+        scene.raw=false;
+        mode.setText("识别框");
+        mode.setEnabled(!enable);
+        arrows.setEnabled(!enable);
+        demo.setEnabled(!enable);
+        multi.setText(enable?"退出双摄":"多摄");
+        CameraRun old=run;
+        Runnable resume=()->{if(seq==switchSeq)start();};
+        if(old!=null)old.afterClose=resume;
+        stop();
+        scene.message(enable?"准备双路预览…":"恢复单摄…");
+        scene.postDelayed(resume,old==null?1:1800);
+    }
+    void correct(int id){
+        CameraRun current=run;
+        if(current!=null)current.handler.post(()->current.tracker.rotate(id));
+    }
     @Override public void onCreate(Bundle state){
         super.onCreate(state);
         getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR|View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR);
@@ -70,13 +92,25 @@ public class Main extends Activity {
             if(scene.demo) scene.sample(); else start();
         });
         button(controls,"高度",v->calibrate());
-        button(controls,"多摄",v->new android.app.AlertDialog.Builder(this)
-                .setTitle("后摄能力 · 只读检测")
+        arrows=button(controls,"方向",v->{
+            scene.arrows=!scene.arrows;
+            arrows.setText(scene.arrows?"收起":"方向");
+            scene.invalidate();
+        });
+        multi=button(controls,"多摄",v->{
+            if(dualMode){switchMode(false);return;}
+            new android.app.AlertDialog.Builder(this)
+                .setTitle("后摄标定 · 双摄实验")
                 .setMessage(CameraInfo.describe(getSystemService(CameraManager.class)))
-                .setPositiveButton("关闭",null).show());
+                .setNegativeButton("关闭",null)
+                .setPositiveButton("试双摄 2 + 4",(d,i)->{
+                    if(scene.demo){scene.demo=false;demo.setText("演示");}
+                    switchMode(true);
+                }).show();
+        });
         button(controls,"重试",v->{
             if(scene.demo){demo.performClick();return;}
-            stop(); asked=false; start();
+            asked=false;switchMode(false);
         });
         root.addView(controls);
         setContentView(root);
@@ -100,7 +134,7 @@ public class Main extends Activity {
             if(!asked){asked=true; requestPermissions(new String[]{android.Manifest.permission.CAMERA},1);}
             return;
         }
-        scene.message("正在启动后置相机…");
+        scene.message(dualMode?"等待双路画面…":"正在启动后置相机…");
         run=new CameraRun();
         run.thread.start();
         run.handler=new Handler(run.thread.getLooper());
@@ -116,6 +150,11 @@ public class Main extends Activity {
         final HandlerThread thread=new HandlerThread("WorldSR");
         Handler handler;
         volatile boolean closed;
+        Runnable afterClose;
+        final Dual dual=dualMode?new Dual(this):null;
+        void display(Bitmap a,Bitmap b,String stats){
+            runOnUiThread(()->{if(run==this)scene.preview(a,b,stats);});
+        }
         Detector detector;
         ImageReader reader;
         CameraDevice camera;
@@ -153,6 +192,7 @@ public class Main extends Activity {
         long last;
         void open(){
             try{
+                if(dual!=null){dual.open(getSystemService(CameraManager.class));return;}
                 detector=new Detector(Main.this);
                 Sensor sensor=sensors.getDefaultSensor(Sensor.TYPE_GRAVITY);
                 if(sensor==null)sensor=sensors.getDefaultSensor(Sensor.TYPE_ACCELEROMETER);
@@ -207,6 +247,7 @@ public class Main extends Activity {
             if(closed){device.close();return;}
             camera=device;
             try{
+                if(dual!=null){dual.configure(device);return;}
                 Surface surface=reader.getSurface();
                 CaptureRequest.Builder builder=device.createCaptureRequest(CameraDevice.TEMPLATE_PREVIEW);
                 builder.addTarget(surface);
@@ -223,13 +264,21 @@ public class Main extends Activity {
         public void onDisconnected(CameraDevice d){d.close();fail("相机已断开");}
         public void onError(CameraDevice d,int error){d.close();fail("相机错误 "+error);}
         void fail(String text){
-            runOnUiThread(()->{if(run==this){stop();scene.message(text+" · 请重试");}});
+            runOnUiThread(()->{
+                if(run!=this)return;
+                if(dual!=null){
+                    switchMode(false);
+                    Toast.makeText(Main.this,text+"，正在恢复单摄",Toast.LENGTH_LONG).show();
+                }else{stop();scene.message(text+" · 请重试");}
+            });
         }
         void release(){
             sensors.unregisterListener(gravity);
             if(camera!=null)camera.close();
+            if(dual!=null)dual.close();
             if(reader!=null)reader.close();
             if(detector!=null)detector.engine.close();
+            if(afterClose!=null)scene.postDelayed(afterClose,300);
             thread.quitSafely();
         }
     }

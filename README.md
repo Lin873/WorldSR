@@ -1,29 +1,37 @@
-# WorldSR 0.3.0
+# WorldSR 0.4.0
 
 面向 Android 手机的第三人称场景感知实验。Apache-2.0 开源。灰白网格上的蓝色箭头代表持机者，前方显示后摄当前视野中的物体。仅申请相机权限，不保存或上传画面。
 
-**[下载 WorldSR-v0.3.0.apk](https://raw.githubusercontent.com/Lin873/WorldSR/downloads/WorldSR-v0.3.0.apk)** · [SHA-256](https://raw.githubusercontent.com/Lin873/WorldSR/downloads/WorldSR-v0.3.0.apk.sha256)
+**[下载 WorldSR-v0.4.0.apk](https://raw.githubusercontent.com/Lin873/WorldSR/downloads/WorldSR-v0.4.0.apk)** · [SHA-256](https://raw.githubusercontent.com/Lin873/WorldSR/downloads/WorldSR-v0.4.0.apk.sha256)
 
-沿用 v0.2.0 测试签名，支持覆盖安装。Android 10+、ARM64、OpenGL ES 2.0。
+沿用 v0.3.0 测试签名，可覆盖安装。Android 10+、ARM64、OpenGL ES 2.0。
 
-- 三维视图加入透视相机、深度遮挡和简化立体模型。先点「演示」检查显示。
-- 右上角雷达用蓝点标记当前观测、灰点标记历史方向。原地对准椅子约 1 秒，转开 90° 再于 6 秒内转回，观察是否恢复同一编号。历史位置基于转向估算，走动会产生误差。若无有效方向传感器，自动退回短时跟踪。
-- 「多摄」仅读取 Camera2 元数据。当前继续单路采集。请关注物理 ID、同步类型、内外参和 YUV 支持情况。
+### 朝向与三维显示
 
-已完成方向与跟踪模拟测试、云端 OpenGL ES 着色器编译和签名验证。X100 真机效果待复测。估距仅供参考。
+- 先点「演示」和「方向」，点物体标签，每次顺时针旋转 45°。实拍时每个跟踪编号独立记录朝向，转动手机时根据传感器补偿。重新识别为新编号后会重置。
+- 灰箭头表示参考方向。静止家具初次出现时默认面向观察者，实际正面需手动校正。人和车辆等持续移动时按轨迹平滑转向，蓝箭头代表有连续运动证据。运动方向可能与真实正面不同，持机行走也会造成误判。
+- 增加人物面部与背包、椅背支架与坐垫、车灯和格栅，调整光影与标签避让。
+
+### X100 双摄实验
+
+- 点「多摄」查看内外参与畸变，选择「试双摄 2 + 4」。实验暂停识别，尝试在后摄 0 上同时获取两个物理镜头的 YUV。仅适用于提供这组 ID 的设备。
+- 等待 5 秒，检查上下两路视野、接收 FPS 和帧时间差。预览每路限速约 10 FPS，FPS 计数基于收到的帧。按时间戳近邻配对，超过 50 ms 的候选不配对。该指标不能证明实际曝光同步。没有启用双目测距。
+- 点「退出双摄」回到单摄。配置失败或检测到断流会提示并尝试恢复。权限异常或相机被占用时，解除占用后点「重试」。
+
+已验证算法模拟用例、OpenGL ES 着色器编译和签名。双路出流、发热及方向表现仍需真机验证。
 
 ## 在 vivo X100 上试用
 
 v0.1.0 首轮真机反馈显示，安装和启动正常，画面方向正确，识别准确度可接受，使用时没有明显卡顿。渲染造型较粗糙，留待后续优化。这是单台设备的体验反馈，尚无帧率、识别准确率或持续运行温度的测量数据。
 
-v0.2.0 针对首版的抖动、漏检闪烁、俯仰不自然和估距偏差进行调整。沿用首版测试签名，可直接覆盖安装。新版本尚待真机复测。
+v0.2.0 针对首版的抖动、漏检闪烁、俯仰不自然和估距偏差进行调整。沿用首版测试签名，可直接覆盖安装。
 
 **先点「高度」设置后置镜头到地面的实际高度**，默认 130 cm，支持 60–220 cm，保存在本机。竖持时向下俯拍，底部俯角应增大。没有有效传感器读数时，仅按物体大小估距。
 
 建议在平地上距椅子约 2.5 米处保持镜头高度不变，先静止，再慢慢俯拍并回正。让椅脚完整入镜，观察编号、图标和前向距离。短暂遮挡时图标应变淡，较长遮挡后移除。「识别框」保留原始检测结果，便于和三维视图对照。
 
 1. 在系统的「关于手机」中查看 Android 版本。安装条件是 Android 10（API 29）及以上、ARM64 和后摄。系统品牌版本号与 Android API 级别不同。无需 Google Play 服务或 ARCore。
-2. 打开 WorldSR-v0.3.0.apk，按系统提示安装。仅对可信的安装来源授权。测试包使用临时签名，后续如签名变化需卸载旧版后安装。
+2. 打开 WorldSR-v0.4.0.apk，按系统提示安装。仅对可信的安装来源授权。测试包使用临时签名，后续如签名变化需卸载旧版后安装。
 3. 竖持手机并允许相机权限。对准光线充足的椅子或站立的人，尽量让目标完整入镜。画面底部的 ms 包括图像转换、推理和目标平滑。
 4. 点击「识别框」核对后摄方向、类别、置信度。点击「三维视图」查看对应位置。目标从画面左侧移动到右侧时，图标也应向右移动。靠近目标时估算距离通常减小。
 5. 点击「演示」会关闭后摄并显示固定示例。点击「返回实拍」恢复相机。若权限被永久拒绝，在系统应用设置中允许相机，再点击「重试」。
@@ -47,7 +55,7 @@ Android Studio 打开根目录，安装 JDK 17、Android SDK 35 和 Build Tools 
 ```sh
 ./gradlew :app:assembleDebug
 adb install -r app/build/outputs/apk/debug/app-debug.apk
-javac -encoding UTF-8 -d build/check app/src/main/java/org/worldsr/Target.java app/src/main/java/org/worldsr/Tracker.java tests/ProjectionTest.java
+javac -encoding UTF-8 -d build/check app/src/main/java/org/worldsr/Target.java app/src/main/java/org/worldsr/Tracker.java app/src/main/java/org/worldsr/FrameStats.java tests/ProjectionTest.java
 java -ea -cp build/check org.worldsr.ProjectionTest
 ```
 

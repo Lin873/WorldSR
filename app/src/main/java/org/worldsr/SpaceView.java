@@ -30,6 +30,7 @@ final class SpaceView extends GLSurfaceView implements GLSurfaceView.Renderer {
     private final FloatBuffer data=ByteBuffer.allocateDirect(1024*1024)
             .order(ByteOrder.nativeOrder()).asFloatBuffer();
     private int program,pos,tint;
+    private float cosine=1,sine;
     private float aspect,ox,oz,fade;
     SpaceView(Context ctx){
         super(ctx);
@@ -72,6 +73,9 @@ final class SpaceView extends GLSurfaceView implements GLSurfaceView.Renderer {
         aspect=h/(float)w;
     }
     private void vertex(float x,float y,float z,int color,float shade){
+        float rx=x*cosine+z*sine;
+        z=z*cosine-x*sine;
+        x=rx;
         float d=depth(y,z+oz);
         data.put(2*F*aspect*(x+ox)).put(2*F*((3.4f+z+oz)*S-(3.6f-y)*C)).put(d);
         data.put(.963f+(shade*(color>>16)/255-.963f)*fade);
@@ -94,17 +98,27 @@ final class SpaceView extends GLSurfaceView implements GLSurfaceView.Renderer {
         if(data.remaining()<216)flush(GL_TRIANGLES);
         for(int i=0;i<faces.length;i++){
             int v=faces[i];
-            vertex(x+((v&1)-.5f)*w,base+((v>>1)&1)*h,z+((v>>2)-.5f)*length,color,light[i/6]);
+            vertex(x+((v&1)-.5f)*w,base+((v>>1)&1)*h,z+((v>>2)-.5f)*length,color,light[i/6]+(i<24?.055f*(i<12?cosine:sine)*(i/6%2==0?1:-1):0));
         }
     }
     private void model(Target t){
+        // Models face local -Z. Convert from forward-relative heading.
+        cosine=-(float)Math.cos(t.yaw);
+        sine=-(float)Math.sin(t.yaw);
         ox=t.x;oz=t.z;fade=t.opacity;
         int white=0xf9fcff,steel=0xb6c5d6,dark=0x53687c,blue=0x3795ff;
         float w=t.id==62?1.85f:t.id==66?1.45f:.54f;
-        box(.025f,0,.03f,w+.13f,.009f,.65f,0xdce4eb);
+        boolean car=t.id==2||t.id==5||t.id==7;
+        float width=car?1.7f:w,length=car?2.82f:t.id==62||t.id==66?.88f:.54f;
+        box(.04f,0,.06f,width+.16f,.004f,length+.16f,0xeaf0f6);
+        box(.02f,.004f,.03f,width+.05f,.005f,length+.05f,0xd5dee8);
         switch(t.id){
             case 0:
                 box(0,1.47f,0,.23f,.26f,.23f,blue);
+                box(0,1.51f,-.118f,.185f,.135f,.033f,0xc9e8ff);
+                box(0,1.54f,-.14f,.15f,.039f,.02f,0x24508b);
+                box(0,1.04f,.145f,.31f,.32f,.11f,0x275ea5);
+                for(int i=-1;i<=1;i+=2)box(i*.105f,.012f,-.047f,.16f,.105f,.29f,0x235286);
                 box(0,.79f,0,.37f,.64f,.24f,blue);
                 for(int i=-1;i<=1;i+=2){
                     box(i*.105f,.01f,0,.15f,.8f,.18f,0x337bd1);
@@ -117,7 +131,12 @@ final class SpaceView extends GLSurfaceView implements GLSurfaceView.Renderer {
                 for(int i=-1;i<=1;i+=2)for(int j=-1;j<=1;j+=2)
                     box(i*(w/2-.055f),.01f,j*(d/2-.05f),.055f,h,.055f,steel);
                 box(0,h,0,w,.08f,d,white);
-                if(t.id==61)box(0,.5f,.21f,w,.45f,.08f,white);
+                if(t.id==61){
+                    box(0,.5f,-.025f,.49f,.045f,.42f,0xc9dfef);
+                    for(int i=-1;i<=1;i+=2)box(i*.21f,.5f,.215f,.045f,.42f,.05f,dark);
+                    box(0,.68f,.205f,w,.26f,.075f,white);
+                    box(0,.7f,.16f,.46f,.2f,.035f,0xc9dfef);
+                }
                 break;
             case 62:case 64:
                 box(0,.05f,0,1.86f,.32f,.87f,steel);
@@ -129,6 +148,12 @@ final class SpaceView extends GLSurfaceView implements GLSurfaceView.Renderer {
                 break;
             case 2:case 5:case 7:
                 box(0,.17f,0,1.62f,.64f,2.8f,white);
+                box(0,.35f,-1.41f,.8f,.18f,.05f,dark);
+                for(int i=-1;i<=1;i+=2){
+                    box(i*.57f,.55f,-1.41f,.35f,.11f,.06f,0xffebaf);
+                    box(i*.55f,.53f,1.41f,.39f,.13f,.06f,0xf25158);
+                    box(i*.7f,.85f,.08f,.05f,.44f,.08f,steel);
+                }
                 box(0,.81f,.12f,1.4f,.48f,1.65f,dark);
                 box(0,1.29f,.12f,1.42f,.05f,1.7f,white);
                 for(int i=-1;i<=1;i+=2)for(int j=-1;j<=1;j+=2)
@@ -147,6 +172,7 @@ final class SpaceView extends GLSurfaceView implements GLSurfaceView.Renderer {
         glEnableVertexAttribArray(pos);
         glEnableVertexAttribArray(tint);
         data.clear();
+        cosine=1;sine=0;
         ox=oz=0;fade=1;
         for(int i=-12;i<=12;i++){
             vertex(i,0,-2,0xd6dfe8,1);vertex(i,0,14,0xf5f8fb,1);

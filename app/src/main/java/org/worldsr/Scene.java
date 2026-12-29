@@ -9,7 +9,53 @@ final class Scene extends View {
     static final int ink=0xff202b39,muted=0xff647484,blue=0xff1976ec;
     final Paint p=new Paint(Paint.ANTI_ALIAS_FLAG|Paint.FILTER_BITMAP_FLAG);
     volatile boolean raw;
-    boolean demo;
+    boolean demo,arrows,dual;
+    Bitmap second;
+    final Map<RectF,Target> labelsHit=new LinkedHashMap<>();
+    void preview(Bitmap a,Bitmap b,String stats){
+        input=a;second=b;status=stats;invalidate();
+    }
+    @Override public boolean onTouchEvent(android.view.MotionEvent event){
+        if(!arrows||dual||raw)return false;
+        if(event.getAction()==android.view.MotionEvent.ACTION_UP){
+            float unit=getWidth()/390f;
+            for(Map.Entry<RectF,Target> hit:labelsHit.entrySet()){
+                if(!hit.getKey().contains(event.getX()/unit,event.getY()/unit))continue;
+                Target obj=hit.getValue();
+                if(demo){
+                    Target rotated=obj.snapshot(1);
+                    rotated.yaw=Tracker.wrap(obj.yaw+Math.PI/4);
+                    targets.set(targets.indexOf(obj),rotated);
+                    space.show(targets);invalidate();
+                }else ((Main)getContext()).correct(obj.trackId);
+                break;
+            }
+        }
+        return true;
+    }
+    void dualPanel(Canvas c){
+        c.drawColor(0xfff6f8fa);
+        text(c,"双摄实验",22,35,22,ink,false);
+        if(input==null||second==null){
+            text(c,status,195,height/2,15,muted,true);return;
+        }
+        String[] info=status.split("[|]");
+        float side=Math.min(370,(height-142)/2);
+        for(int i=0;i<2;i++){
+            float top=78+i*(side+30);
+            text(c,info[i],195,top-9,14,blue,true);
+            c.drawBitmap(i==0?input:second,null,new RectF(195-side/2,top,195+side/2,top+side),p);
+        }
+        text(c,info[2],195,height-12,14,ink,true);
+    }
+    void arrow(Canvas c,Target a){
+        float x=195+height*SpaceView.F*a.x/SpaceView.depth(0,a.z);
+        float y=height*SpaceView.screenY(0,a.z);
+        int color=a.confidence>=.55f?blue:muted;
+        c.save(); c.translate(x,y);c.rotate((float)Math.toDegrees(a.yaw));
+        poly(c,color,0,-31,7,-18,2,-20,2,0,-2,0,-2,-20,-7,-18);
+        c.restore();
+    }
     String status="";
     List<Target> targets=new ArrayList<>();
     Bitmap input;
@@ -17,7 +63,7 @@ final class Scene extends View {
     final SpaceView space;
     boolean oriented;
     Scene(Context c,SpaceView view){super(c);space=view;}
-    void message(String s){status=s;targets.clear();space.show(targets);input=null;invalidate();}
+    void message(String s){status=s;targets.clear();space.show(targets);input=second=null;labelsHit.clear();invalidate();}
     void update(List<Target> list,Bitmap image,long ms,float tilt,int cm,boolean heading){
         oriented=heading;
         targets=new ArrayList<>(list);
@@ -33,7 +79,7 @@ final class Scene extends View {
         targets.clear();
         for(float[] row:items){
             Target obj=new Target((int)row[0],0,0,1,1,1,1);
-            obj.x=row[1];obj.z=row[2];targets.add(obj);
+            obj.yaw=new float[]{2.65f,-1.25f,.4f,-2.35f}[targets.size()];obj.x=row[1];obj.z=row[2];targets.add(obj);
         }
         space.show(targets);status="模拟数据";invalidate();
     }
@@ -60,6 +106,7 @@ final class Scene extends View {
         }
     }
     void labels(Canvas c){
+        labelsHit.clear();
         List<RectF> occupied=new ArrayList<>();
         for(int i=targets.size()-1;i>=0;i--){
             Target t=targets.get(i);
@@ -73,13 +120,16 @@ final class Scene extends View {
             float half=p.measureText(label)/2+8;
             x=Math.max(half+4,Math.min(386-half,x));
             RectF box=new RectF(x-half,y-12,x+half,y+10);
-            for(int j=0;j<3;j++){
-                boolean overlap=box.right>285 && box.top<155 && !demo && oriented;
+            if(arrows)arrow(c,t);
+            boolean overlap=true;
+            for(int j=0;j<4;j++){
+                overlap=box.right>285 && box.top<155 && !demo && oriented;
                 for(RectF other:occupied)overlap|=RectF.intersects(box,other);
                 if(!overlap)break;
                 box.offset(0,-24);
             }
-            if(box.top<75)continue;
+            if(overlap||box.top<75)continue;
+            labelsHit.put(box,t);
             occupied.add(box);
             p.setColor(0xeaffffff);c.drawRoundRect(box,11,11,p);
             text(c,label,x,box.centerY()+4,12,t.opacity<1?muted:ink,true);
@@ -89,6 +139,7 @@ final class Scene extends View {
         float unit=getWidth()/390f;
         height=getHeight()/unit;
         c.scale(unit,unit);
+        if(dual){dualPanel(c);return;}
         if(raw)c.drawColor(0xfff6f8fa);
         if(!raw){
             labels(c);
@@ -119,6 +170,6 @@ final class Scene extends View {
         text(c,live+" 个目标",303,41,14,ink,false);
         if(targets.isEmpty() && status.endsWith("ms"))text(c,"请将后摄对准人、椅子或沙发",195,126,15,muted,true);
         text(c,status,195,height-43,14,ink,true);
-        text(c,demo?"示例布局 · 相机已关闭":raw?"本地识别  /  置信度 ≥ 42%":"淡色为历史位置  /  原地转动效果最佳",195,height-19,12,muted,true);
+        text(c,arrows&&!raw?"点标签转 45°  ·  蓝色为运动估计，灰色为参考":demo?"示例布局 · 相机已关闭":raw?"本地识别  /  置信度 ≥ 42%":"淡色为历史位置  /  原地转动效果最佳",195,height-19,12,muted,true);
     }
 }

@@ -7,6 +7,7 @@ final class Target {
     final float l,t,r,b,score;
     float x,z,bearing,elevation;
     int trackId;
+    float yaw,confidence; // yaw from camera forward, positive to the right
     float opacity=1;
     final float focal,nominal;
     Target(int id,float l,float t,float r,float b,float score,float focal) {
