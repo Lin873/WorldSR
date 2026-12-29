@@ -2,7 +2,7 @@
 
 面向 Android 手机的第三人称场景感知实验。Apache-2.0 开源。灰白网格上的蓝色箭头代表持机者，前方显示后摄当前视野中的物体。仅申请相机权限，不保存或上传画面。
 
-[下载 v0.1.0 测试 APK](https://github.com/Lin873/WorldSR/releases/download/v0.1.0/WorldSR-v0.1.0.apk) · [版本说明与校验文件](https://github.com/Lin873/WorldSR/releases/tag/v0.1.0)
+[下载 v0.1.0 测试 APK](https://raw.githubusercontent.com/Lin873/WorldSR/downloads/WorldSR-v0.1.0.apk) · [版本说明与校验文件](https://github.com/Lin873/WorldSR/releases/tag/v0.1.0)
 
 ## 在 vivo X100 上试用
 
