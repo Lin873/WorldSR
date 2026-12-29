@@ -1,10 +1,19 @@
-# WorldSR 0.4.0
+# WorldSR 0.5.0
 
 面向 Android 手机的第三人称场景感知实验。Apache-2.0 开源。灰白网格上的蓝色箭头代表持机者，前方显示后摄当前视野中的物体。仅申请相机权限，不保存或上传画面。
 
-**[下载 WorldSR-v0.4.0.apk](https://raw.githubusercontent.com/Lin873/WorldSR/downloads/WorldSR-v0.4.0.apk)** · [SHA-256](https://raw.githubusercontent.com/Lin873/WorldSR/downloads/WorldSR-v0.4.0.apk.sha256)
+**[下载 WorldSR-v0.5.0.apk](https://raw.githubusercontent.com/Lin873/WorldSR/downloads/WorldSR-v0.5.0.apk)** · [SHA-256](https://raw.githubusercontent.com/Lin873/WorldSR/downloads/WorldSR-v0.5.0.apk.sha256)
 
-沿用 v0.3.0 测试签名，可覆盖安装。Android 10+、ARM64、OpenGL ES 2.0。
+沿用 v0.4.0 的测试签名，支持覆盖安装。Android 10+、ARM64。双摄实验针对逻辑后摄 0 与物理 ID 2、4。
+
+### 测试双摄
+
+1. 点「多摄」→「试双摄 2 + 4」。默认流畅档优先 640×480，「切高清」优先 1280×720。以底部显示的实际共同输出尺寸为准。高清失败尝试流畅档，再失败则尝试恢复单摄。
+2. 在相同光线下分别观察 10 秒。ID 2、4 是应用接收帧率，主画面 FPS 是绘制的新主摄帧数。若系统时钟可比，右上角 ms 表示主摄时间戳到应用绘制的间隔，未计入屏幕刷新。底部帧差为近邻帧时间戳差，0 ms 无法证明曝光同步。
+3. 点「深度」，让平整、有纹理的纸盒或书封面覆盖白框，保持静止。暖色近、冷色远，深色背景是无有效匹配。底部显示中心区域估计距离、通过筛选的匹配点数和系统标定基线。点「点云」查看当前帧的斜俯视投影。
+4. 标定缺失、基线不可用、纹理不足或匹配不稳定时可能没有读数。双摄实验暂停识别，点「退出双摄」恢复单摄 SR。实验深度尚未用于主画面，请勿用于测量或避障。
+
+合成图像与 YUV 数据布局测试已通过。X100 上的实际帧率、延迟、标定和距离误差仍待验证。
 
 ### 朝向与三维显示
 
@@ -12,13 +21,13 @@
 - 灰箭头表示参考方向。静止家具初次出现时默认面向观察者，实际正面需手动校正。人和车辆等持续移动时按轨迹平滑转向，蓝箭头代表有连续运动证据。运动方向可能与真实正面不同，持机行走也会造成误判。
 - 增加人物面部与背包、椅背支架与坐垫、车灯和格栅，调整光影与标签避让。
 
-### X100 双摄实验
+### 深度算法与限制
 
-- 点「多摄」查看内外参与畸变，选择「试双摄 2 + 4」。实验暂停识别，尝试在后摄 0 上同时获取两个物理镜头的 YUV。仅适用于提供这组 ID 的设备。
-- 等待 5 秒，检查上下两路视野、接收 FPS 和帧时间差。预览每路限速约 10 FPS，FPS 计数基于收到的帧。按时间戳近邻配对，超过 50 ms 的候选不配对。该指标不能证明实际曝光同步。没有启用双目测距。
-- 点「退出双摄」回到单摄。配置失败或检测到断流会提示并尝试恢复。权限异常或相机被占用时，解除占用后点「重试」。
+v0.4.0 在 X100 上两路视野不同、接收约 8–9 FPS，帧差显示 0。v0.5.0 取消旧版每路约 10 FPS 的预览上限及 320×320 预览缩放。预览使用 OpenCV 进行色彩转换和旋转，向支持的设备请求上限 30 FPS 的曝光范围。实际帧率受厂商双路限制和光线影响。
 
-已验证算法模拟用例、OpenGL ES 着色器编译和签名。双路出流、发热及方向表现仍需真机验证。
+仅使用时间戳差 ≤ 8 ms 的图像对。独立线程一次只处理一对，按相机姿态和基线构造虚拟水平双目，用标定内参和可用畸变系数映射到 320×320 校正平面。双向 SGBM 匹配经过纹理、左右一致性和范围过滤，再反投影到主摄坐标。中心区域至少 35 个样本且四分位距小于中位数的 35% 才给出距离。点云是单帧 XYZ 投影，没有地图拼接。
+
+假定两路使用居中裁切。厂商数字变焦、畸变处理、时间同步误差、短基线和小视差均可能造成系统偏差。云端 Linux 使用 OpenCV 4.9 原生库配合 4.10 Java 接口运行 tests/StereoTest.java，覆盖不同基线方向、不同焦距和纯色拒测。Android 包内使用 OpenCV 4.10。测试传入桌面 JNI 库的绝对路径，并用 -ea 打开断言。
 
 ## 在 vivo X100 上试用
 
@@ -31,7 +40,7 @@ v0.2.0 针对首版的抖动、漏检闪烁、俯仰不自然和估距偏差进�
 建议在平地上距椅子约 2.5 米处保持镜头高度不变，先静止，再慢慢俯拍并回正。让椅脚完整入镜，观察编号、图标和前向距离。短暂遮挡时图标应变淡，较长遮挡后移除。「识别框」保留原始检测结果，便于和三维视图对照。
 
 1. 在系统的「关于手机」中查看 Android 版本。安装条件是 Android 10（API 29）及以上、ARM64 和后摄。系统品牌版本号与 Android API 级别不同。无需 Google Play 服务或 ARCore。
-2. 打开 WorldSR-v0.4.0.apk，按系统提示安装。仅对可信的安装来源授权。测试包使用临时签名，后续如签名变化需卸载旧版后安装。
+2. 打开 WorldSR-v0.5.0.apk，按系统提示安装。仅对可信的安装来源授权。测试包使用临时签名，后续如签名变化需卸载旧版后安装。
 3. 竖持手机并允许相机权限。对准光线充足的椅子或站立的人，尽量让目标完整入镜。画面底部的 ms 包括图像转换、推理和目标平滑。
 4. 点击「识别框」核对后摄方向、类别、置信度。点击「三维视图」查看对应位置。目标从画面左侧移动到右侧时，图标也应向右移动。靠近目标时估算距离通常减小。
 5. 点击「演示」会关闭后摄并显示固定示例。点击「返回实拍」恢复相机。若权限被永久拒绝，在系统应用设置中允许相机，再点击「重试」。
@@ -62,6 +71,8 @@ java -ea -cp build/check org.worldsr.ProjectionTest
 Windows 使用 gradlew.bat。调试签名与随附 APK 不同。此处交付的 APK 使用 ECJ 3.38、Android SDK 35 的 aapt2、D8、zipalign 和 apksigner 从相同源码直接构建。Gradle 工程未端到端构建验证。
 
 ## 第三方来源
+
+- [OpenCV Android 4.10.0](https://github.com/opencv/opencv/tree/4.10.0)，Apache-2.0。
 
 - [EfficientDet Lite0 检测模型](https://storage.googleapis.com/download.tensorflow.org/models/tflite/task_library/object_detection/android/lite-model_efficientdet_lite0_detection_metadata_1.tflite) 来自 TensorFlow Lite Task Library 示例。文件 SHA-256 为 2e04c53bfeac0ac2a30c057c7e2a777594ce39baaac35a92f74fb1e8c4fc4e0b。替换时需保持 uint8 输入及 boxes、classes、scores、count 输出顺序。
 - [TensorFlow Lite](https://github.com/tensorflow/tensorflow) 及其依赖声明见 app/src/main/assets/THIRD_PARTY.txt。

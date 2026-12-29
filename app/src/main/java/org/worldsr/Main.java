@@ -33,17 +33,31 @@ public class Main extends Activity {
     }
     CameraRun run;
     boolean resumed,asked;
-    Button mode,demo,multi,arrows;
+    Button mode,demo,multi,arrows,height;
+    boolean high;
+    int layer;
+    void layer(int index){
+        layer=scene.layer=index;
+        if(run!=null)run.viewMode=index;
+        scene.message("正在切换…");
+        mode.setTextColor(index==0?0xff18232f:0xff1469ce);
+        demo.setTextColor(index==1?0xff18232f:0xff1469ce);
+        height.setTextColor(index==2?0xff18232f:0xff1469ce);
+    }
     boolean dualMode;
     int switchSeq;
     void switchMode(boolean enable){
         int seq=++switchSeq;
         dualMode=scene.dual=enable;
         scene.raw=false;
-        mode.setText("识别框");
-        mode.setEnabled(!enable);
-        arrows.setEnabled(!enable);
-        demo.setEnabled(!enable);
+        mode.setText(enable?"双路":"识别框");
+        demo.setText(enable?"深度":"演示");
+        height.setText(enable?"点云":"高度");
+        arrows.setText(enable?(high?"切流畅":"切高清"):scene.arrows?"收起":"方向");
+        mode.setEnabled(true);
+        layer=scene.layer=0;
+        for(Button b:new Button[]{mode,demo,height})b.setTextColor(0xff1469ce);
+        if(enable)mode.setTextColor(0xff18232f);
         multi.setText(enable?"退出双摄":"多摄");
         CameraRun old=run;
         Runnable resume=()->{if(seq==switchSeq)start();};
@@ -79,11 +93,13 @@ public class Main extends Activity {
         int dp=(int)getResources().getDisplayMetrics().density;
         controls.setPadding(10*dp,6*dp,10*dp,8*dp);
         mode=button(controls,"识别框",v->{
+            if(dualMode){layer(0);return;}
             scene.raw=!scene.raw;
             mode.setText(scene.raw?"三维视图":"识别框");
             scene.message("切换视图…");
         });
         demo=button(controls,"演示",v->{
+            if(dualMode){layer(1);return;}
             stop();
             scene.demo=!scene.demo;
             demo.setText(scene.demo?"返回实拍":"演示");
@@ -91,8 +107,9 @@ public class Main extends Activity {
             scene.raw=false; mode.setText("识别框");
             if(scene.demo) scene.sample(); else start();
         });
-        button(controls,"高度",v->calibrate());
+        height=button(controls,"高度",v->{if(dualMode)layer(2);else calibrate();});
         arrows=button(controls,"方向",v->{
+            if(dualMode){high=!high;switchMode(true);return;}
             scene.arrows=!scene.arrows;
             arrows.setText(scene.arrows?"收起":"方向");
             scene.invalidate();
@@ -105,7 +122,7 @@ public class Main extends Activity {
                 .setNegativeButton("关闭",null)
                 .setPositiveButton("试双摄 2 + 4",(d,i)->{
                     if(scene.demo){scene.demo=false;demo.setText("演示");}
-                    switchMode(true);
+                    high=false;switchMode(true);
                 }).show();
         });
         button(controls,"重试",v->{
@@ -152,8 +169,16 @@ public class Main extends Activity {
         volatile boolean closed;
         Runnable afterClose;
         final Dual dual=dualMode?new Dual(this):null;
-        void display(Bitmap a,Bitmap b,String stats){
-            runOnUiThread(()->{if(run==this)scene.preview(a,b,stats);});
+        final boolean hd=high;
+        volatile int viewMode=layer;
+        volatile boolean pending;
+        void display(Bitmap a,Bitmap b,String stats,int index,long timestamp){
+            if(pending)return;
+            pending=true;
+            runOnUiThread(()->{
+                pending=false;
+                if(run==this && layer==index)scene.preview(a,b,stats,timestamp);
+            });
         }
         Detector detector;
         ImageReader reader;
@@ -267,8 +292,9 @@ public class Main extends Activity {
             runOnUiThread(()->{
                 if(run!=this)return;
                 if(dual!=null){
-                    switchMode(false);
-                    Toast.makeText(Main.this,text+"，正在恢复单摄",Toast.LENGTH_LONG).show();
+                    high=false;
+                    switchMode(hd);
+                    Toast.makeText(Main.this,text+(hd?"，退回流畅档":"，正在恢复单摄"),Toast.LENGTH_LONG).show();
                 }else{stop();scene.message(text+" · 请重试");}
             });
         }

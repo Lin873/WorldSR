@@ -249,3 +249,7 @@ CONTRIBUTION AGREEMENT
 By contributing to the BVLC/caffe repository through pull-request, comment,
 or otherwise, the contributor releases their content to the
 license and copyright terms herein.
+WorldSR uses OpenCV 4.10.0 (https://opencv.org), distributed under the
+Apache License 2.0 above. Copyright OpenCV contributors.
+Packaged native runtime: LLVM libc++ (Apache-2.0 WITH LLVM-exception).
+https://github.com/llvm/llvm-project/blob/main/libcxx/LICENSE.TXT

@@ -10,9 +10,12 @@ final class Scene extends View {
     final Paint p=new Paint(Paint.ANTI_ALIAS_FLAG|Paint.FILTER_BITMAP_FLAG);
     volatile boolean raw;
     boolean demo,arrows,dual;
-    Bitmap second;
+    Bitmap second,lastShown;
+    int layer,frames,shown;
+    long since,primaryStamp;
     final Map<RectF,Target> labelsHit=new LinkedHashMap<>();
-    void preview(Bitmap a,Bitmap b,String stats){
+    void preview(Bitmap a,Bitmap b,String stats,long timestamp){
+        primaryStamp=timestamp;
         input=a;second=b;status=stats;invalidate();
     }
     @Override public boolean onTouchEvent(android.view.MotionEvent event){
@@ -35,18 +38,37 @@ final class Scene extends View {
     }
     void dualPanel(Canvas c){
         c.drawColor(0xfff6f8fa);
-        text(c,"双摄实验",22,35,22,ink,false);
-        if(input==null||second==null){
-            text(c,status,195,height/2,15,muted,true);return;
+        text(c,layer==0?"双路预览":layer==1?"双目深度":"俯视点云",18,34,22,ink,false);
+        if(input==null){
+            text(c,status,195,height/2,14,muted,true);return;
         }
+        long now=android.os.SystemClock.elapsedRealtime();
+        if(lastShown!=input){frames++;lastShown=input;}
+        if(since==0)since=now;
+        if(now-since>=1000){
+            shown=Math.round(1000f*frames/(now-since));frames=0;since=now;
+        }
+        long ms=(android.os.SystemClock.elapsedRealtimeNanos()-primaryStamp)/1000000;
+        String latency=primaryStamp>0&&ms>=0&&ms<5000?" · "+ms+" ms":"";
+        text(c,"主画面 "+shown+" FPS"+latency,288,32,12,muted,true);
         String[] info=status.split("[|]");
-        float side=Math.min(370,(height-142)/2);
+        text(c,info[0]+"     /     "+info[1],195,60,13,blue,true);
+        float side=(height-148)/2;
         for(int i=0;i<2;i++){
-            float top=78+i*(side+30);
-            text(c,info[i],195,top-9,14,blue,true);
-            c.drawBitmap(i==0?input:second,null,new RectF(195-side/2,top,195+side/2,top+side),p);
+            Bitmap frame=i==0?input:second;
+            float mid=73+side/2+i*(side+10);
+            if(frame==null){text(c,"暂无深度数据",195,mid,14,muted,true);continue;}
+            float ratio=Math.min(368f/frame.getWidth(),side/frame.getHeight());
+            float w=frame.getWidth()*ratio/2,h=frame.getHeight()*ratio/2;
+            c.drawBitmap(frame,null,new RectF(195-w,mid-h,195+w,mid+h),p);
+            if(layer!=0 && (i==0||layer==1)){
+                float r=Math.max(w,h)*.15f;
+                p.setStyle(Paint.Style.STROKE);p.setStrokeWidth(1.4f);p.setColor(Color.WHITE);
+                c.drawRect(195-r,mid-r,195+r,mid+r,p);p.setStyle(Paint.Style.FILL);
+            }
         }
-        text(c,info[2],195,height-12,14,ink,true);
+        text(c,info[3],195,height-43,14,ink,true);
+        text(c,info[2]+(layer==0?"":"  ·  暖近冷远"),195,height-17,12,muted,true);
     }
     void arrow(Canvas c,Target a){
         float x=195+height*SpaceView.F*a.x/SpaceView.depth(0,a.z);
@@ -63,7 +85,7 @@ final class Scene extends View {
     final SpaceView space;
     boolean oriented;
     Scene(Context c,SpaceView view){super(c);space=view;}
-    void message(String s){status=s;targets.clear();space.show(targets);input=second=null;labelsHit.clear();invalidate();}
+    void message(String s){since=0;frames=shown=0;lastShown=null;status=s;targets.clear();space.show(targets);input=second=null;labelsHit.clear();invalidate();}
     void update(List<Target> list,Bitmap image,long ms,float tilt,int cm,boolean heading){
         oriented=heading;
         targets=new ArrayList<>(list);
