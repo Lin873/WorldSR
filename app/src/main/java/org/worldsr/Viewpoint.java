@@ -10,6 +10,16 @@ final class Viewpoint {
         float angle=Math.max(.38f,Math.min(1.22f,.675f+.64f*camera.pitch));
         cos=(float)Math.cos(angle);sin=(float)Math.sin(angle);
     }
+    Viewpoint orbit(float yaw,float pitch,float scale){
+        return orbit(yaw,pitch,scale,0);
+    }
+    Viewpoint orbit(float yaw,float pitch,float scale,float focus){
+        Pose eye=new Pose(camera.x,camera.z,Tracker.wrap(camera.yaw+yaw),
+                camera.pitch+pitch,0,camera.oriented);
+        // Keep the inspected point fixed on screen when rotating around it.
+        eye=eye.at(camera.x+(camera.sin-eye.sin)*focus,camera.z+(camera.cos-eye.cos)*focus);
+        return new Viewpoint(eye,actor,zoom*scale,stridePhase);
+    }
     float depth(float y,float z){return DISTANCE+cos*z-sin*y;}
     float up(float y,float z){return y*cos+z*sin;}
     float screenY(float y,float z){return PIVOT-zoom*up(y,z)/depth(y,z);}

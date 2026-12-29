@@ -22,6 +22,7 @@ public class Main extends Activity {
     SpaceView space;
     volatile int lensCm;
     GlassUi ui;
+    SceneStorage storage;
     CameraRun run;
     boolean resumed,asked;
     boolean limited=true;
@@ -40,8 +41,20 @@ public class Main extends Activity {
         scene.select(raw);
         ui.refresh();
     }
+    void replay(Snapshot saved){
+        switchSeq++;scene.demo=false;scene.raw=false;
+        stop();
+        scene.demo=true;scene.review(saved);ui.refresh();
+    }
+    private void leaveReview(){
+        if(scene.reviewing()){
+            scene.message("");
+            scene.style(getPreferences(MODE_PRIVATE).getInt("spaceStyle",2));
+        }
+    }
     void demo(){
         boolean enter=!scene.demo;
+        if(!enter)leaveReview();
         scene.demo=false;
         scene.raw=false;
         if(enter){
@@ -55,6 +68,7 @@ public class Main extends Activity {
     int switchSeq;
     void switchMode(boolean enable){ switchMode(enable,false); }
     void switchMode(boolean enable,boolean fuse){
+        leaveReview();
         fusionMode=fuse;
         if(fuse){high=false;limited=true;}
         int seq=++switchSeq;
@@ -97,6 +111,7 @@ public class Main extends Activity {
         scene.arrows=getPreferences(MODE_PRIVATE).getBoolean("arrows",false);
         scene.showLines=getPreferences(MODE_PRIVATE).getBoolean("showLines",true);
         scene.showMesh=getPreferences(MODE_PRIVATE).getBoolean("showMesh",true);
+        storage=new SceneStorage(this);
         ui=new GlassUi(this,stack);
         setContentView(root);
     }
@@ -163,6 +178,13 @@ public class Main extends Activity {
             if(screen.schedule())scene.postOnAnimation(()->{
                 Runnable latest=screen.take();
                 if(latest!=null)latest.run();
+            });
+        }
+        DepthWorker depth;
+        void onDepth(DepthCamera camera,DepthMap.State state,String label,String details){
+            runOnUiThread(()->{
+                if(run==this&&camera.generation==scene.generation&&camera.cm==lensCm)
+                    scene.reconstructed(state,label,details);
             });
         }
         Detector detector;
@@ -290,6 +312,9 @@ public class Main extends Activity {
                 detecting=true;
                 boolean raw=scene.raw;
                 float[] segments=raw&&scene.showLines?vio.overlay(image,stamp):null;
+                boolean dense=!raw&&!frozen&&scene.style!=0;
+                if(dense&&depth==null)depth=new DepthWorker(Main.this,this::onDepth);
+                DepthCamera shot=dense&&depth.ready(now)?vio.snapshot(pose,cm):null;
                 inference.post(()->{
                     try{
                         if(closed)return;
@@ -299,6 +324,7 @@ public class Main extends Activity {
                         }
                         if(frozen&&!raw)return;
                         List<Target> boxes=detector.infer(focal);
+                        if(shot!=null&&!closed)depth.offer(shot,detector.pixels,boxes,now);
                         float h=Math.max(.25f,cm*.01f+rise);
                         for(Target a:boxes)a.project(pose.pitch,h);
                         List<Target> targets=frozen?Collections.emptyList():tracker.map(boxes,ms,pose,active,h,locked);
@@ -367,6 +393,7 @@ public class Main extends Activity {
             });
         }
         void release(){
+            if(depth!=null)depth.close();
             sensors.unregisterListener(gravity);
             if(sensorsThread.isAlive())sensorsThread.quitSafely();
             if(camera!=null)camera.close();

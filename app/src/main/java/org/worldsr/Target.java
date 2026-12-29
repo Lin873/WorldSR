@@ -18,7 +18,7 @@ final class Target {
         // Nominal visible heights in metres. All image units normalized by long edge.
         float h=id==0?1.7f:id==46?.11f:id==43?.24f:id==72?.25f:id==76?.15f:
                 id==73?.065f:id==74?.14f:id==75?.14f:id==83?.20f:id==45?.18f:id==50?.12f:
-                id==2?1.5f:id==66?.75f:id==61||id==62?.9f:.55f;
+                id==81?1.75f:id==2?1.5f:id==66?.75f:id==61||id==62?.9f:.55f;
         this.focal=focal;
         nominal=h;
         project(Float.NaN,1.35f);

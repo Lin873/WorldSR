@@ -16,6 +16,8 @@ final class GlassUi {
     private final Scene scene;
     private final LinearLayout[] tabs=new LinearLayout[4];
     private final View highlight;
+    private final GlassPanel styles;
+    private final TextView[] modes=new TextView[3];
     private final TextView[] names=new TextView[4];
     private final Glyph[] icons=new Glyph[4];
     private final SharedPreferences preferences;
@@ -48,6 +50,31 @@ final class GlassUi {
     GlassUi(Main activity,FrameLayout stack){
         m=activity;scene=m.scene;
         preferences=m.getPreferences(Context.MODE_PRIVATE);
+        scene.style=Math.max(0,Math.min(2,preferences.getInt("spaceStyle",2)));
+        styles=new GlassPanel(m,dp(24),true);
+        FrameLayout.LayoutParams layout=new FrameLayout.LayoutParams(dp(249),dp(48),Gravity.TOP|Gravity.CENTER_HORIZONTAL);
+        layout.topMargin=dp(160);
+        stack.addView(styles,layout);
+        stack.addOnLayoutChangeListener((v,x,y,r,b,ox,oy,or,ob)->{
+            int margin=Math.round((r-x)*.4f);
+            if(layout.topMargin!=margin){layout.topMargin=margin;styles.setLayoutParams(layout);}
+        });
+        LinearLayout options=layout(false);
+        options.setPadding(dp(4),dp(4),dp(4),dp(4));
+        String[] labels={"SR","点云","实景"};
+        for(int i=0;i<3;i++){
+            int index=i;
+            TextView option=modes[i]=text(labels[i],14,INK,true);
+            option.setGravity(Gravity.CENTER);
+            options.addView(option,new LinearLayout.LayoutParams(0,MATCH_PARENT,1));
+            action(option,()->{
+                if(scene.reviewing()&&index==0){m.demo();return;}
+                scene.style(index);
+                if(!scene.reviewing())preferences.edit().putInt("spaceStyle",index).apply();
+                refresh();
+            });
+        }
+        styles.addView(options,MATCH_PARENT,MATCH_PARENT);
         GlassPanel dock=new GlassPanel(m,dp(37),true);
         FrameLayout.LayoutParams pos=new FrameLayout.LayoutParams(MATCH_PARENT,dp(74),Gravity.BOTTOM);
         pos.setMargins(dp(16),0,dp(16),dp(12));
@@ -96,6 +123,14 @@ final class GlassUi {
         else if(i==2)camera();else settings();
     }
     void refresh(){
+        styles.setVisibility(m.dualMode||m.fusionMode||scene.raw||scene.demo&&!scene.reviewing()?View.GONE:View.VISIBLE);
+        modes[0].setText(scene.reviewing()?"返回实拍":"SR");
+        for(int i=0;i<3;i++){
+            boolean selected=i==scene.style;
+            modes[i].setSelected(selected);
+            modes[i].setBackground(selected?pill(0xe0ffffff,20):null);
+            modes[i].setTextColor(selected?BLUE:SECONDARY);
+        }
         String[] labels=m.dualMode?new String[]{"双路","深度","点云","相机"}:
                 new String[]{"空间","识别","相机","设置"};
         int current=m.dualMode?m.layer:scene.raw?1:0;
@@ -270,6 +305,20 @@ final class GlassUi {
     }
     private void settings(){
         sheet("设置");
+        boolean canSave=!scene.demo&&!scene.raw&&scene.style!=0;
+        boolean canReview=m.storage.exists()&&(!scene.demo||scene.reviewing());
+        if(!m.fusionMode&&!m.dualMode&&(canSave||canReview)){
+            section("实景  ·  仅本机");
+            if(canSave)row("保存当前实景","仅保存已校准的地图，保留一份",null,m.storage::save);
+            if(canReview){
+                if(!scene.reviewing())row("离线回看","关闭相机，查看已保存的三维表面",null,m.storage::open);
+                row("删除实景","从本机移除已保存的数据",null,m.storage::remove);
+            }
+            if(scene.reviewing()){
+                row("返回实拍","重新启动后置相机",null,m::demo);
+                return;
+            }
+        }
         section("测距");
         LinearLayout height=cell();
         height.addView(text("镜头离地高度",16,INK,true),new LinearLayout.LayoutParams(0,WRAP_CONTENT,1));
@@ -284,15 +333,15 @@ final class GlassUi {
             public void onStopTrackingTouch(SeekBar bar){}
             public void onProgressChanged(SeekBar bar,int n,boolean user){
                 if(!user)return;
-                m.lensCm=60+n*10;value.setText(m.lensCm+" cm");
+                m.lensCm=60+n*10;scene.forgetDepth();value.setText(m.lensCm+" cm");
                 preferences.edit().putInt("lensCm",m.lensCm).apply();
             }
         });
         group.addView(slider,MATCH_PARENT,dp(48));
         section("显示");
-        toggle("物体方向","点空间视图的物体标签旋转 45°",scene.arrows,"arrows",()->scene.arrows=!scene.arrows);
+        toggle("物体方向","点 SR 的物体标签旋转 45°",scene.arrows,"arrows",()->scene.arrows=!scene.arrows);
         toggle("结构线","在单摄识别页标出检测到的长线",scene.showLines,"showLines",()->scene.showLines=!scene.showLines);
-        toggle("三维轮廓","在空间视图显示估算的边线和局部面",scene.showMesh,"showMesh",scene::toggleMesh);
+        toggle("三维轮廓","在 SR 中显示估算的边线和局部面",scene.showMesh,"showMesh",scene::toggleMesh);
         section("定位与测试");
         if(!scene.demo&&!m.fusionMode)row("定位诊断","坐标、传感器、直线和恢复记录",null,this::diagnostics);
         row(scene.demo?"返回实拍":"演示场景",scene.demo?"重新打开相机":"关闭相机，预览柜体、台阶与桌面",null,m::demo);
@@ -327,7 +376,11 @@ final class GlassUi {
             paragraph(String.join("\n",java.util.Arrays.copyOfRange(metrics,2,7)));
         }
         if(parts.length>1){section("最近的恢复记录");paragraph(parts[1]);}
-        copy(scene.lens+"\n"+position+"\n"+snapshot);
+        section("实景与点云");
+        String info=(scene.style==0?"SR · 暂停深度推理":scene.depthInfo.isEmpty()?"等待深度结果":scene.depthInfo)+
+                "\nGL 按需绘制 "+scene.space.renderRate+" 帧/秒";
+        paragraph(info);
+        copy(scene.lens+"\n"+position+"\n"+snapshot+"\n"+info);
     }
     private void calibration(){
         String data=CameraInfo.describe(m.getSystemService(CameraManager.class));

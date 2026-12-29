@@ -43,9 +43,13 @@ final class WireMap {
         final List<V[]> faces;
         Mesh(List<Edge> edges,List<V[]> faces){this.edges=edges;this.faces=faces;}
     }
-    private static final class Camera {
+    static final class Camera {
         final V eye,right,down,forward;
         final double[] k;
+        Camera(V eye,V right,V forward,double[] k){
+            this.eye=eye;this.right=right;this.forward=forward;this.k=k;
+            down=right.cross(forward).unit();
+        }
         Camera(double[] a,Navigation nav,float height,double[] k){
             this.k=k;
             eye=point(a,1,nav,height);

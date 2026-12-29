@@ -1,12 +1,34 @@
-# WorldSR 0.9.0
+# WorldSR 1.0.0
 
-面向 Android 手机的第三人称场景感知实验。Apache-2.0 开源。蓝色人物代表持机者，网格上显示物体与行走轨迹。仅申请相机权限，不保存或上传画面。
+面向 Android 手机的第三人称场景感知实验。Apache-2.0 开源。蓝色人物代表持机者，网格上显示物体与行走轨迹。仅申请相机权限，全程本地推理，默认只在内存建图。主动保存后会在应用私有目录保留一份带纹理的实景。
 
-**[下载 WorldSR-v0.9.0.apk](https://raw.githubusercontent.com/Lin873/WorldSR/downloads/WorldSR-v0.9.0.apk)** · [SHA-256](https://raw.githubusercontent.com/Lin873/WorldSR/downloads/WorldSR-v0.9.0.apk.sha256)
+**[下载 WorldSR-v1.0.0.apk](https://raw.githubusercontent.com/Lin873/WorldSR/downloads/WorldSR-v1.0.0.apk)** · [SHA-256](https://raw.githubusercontent.com/Lin873/WorldSR/downloads/WorldSR-v1.0.0.apk.sha256)
 
-与 v0.8.1 同测试签名，可覆盖安装。Android 10 以上 ARM64。无需 ARCore，仅申请相机权限。
+与 v0.9.0 同测试签名，可覆盖安装。Android 10 以上 ARM64。无需 ARCore，仅申请相机权限。
 
-### v0.9.0 试用指南
+### v1.0.0 · 从线框到实景
+
+单摄默认优先超广角，新版首次进入「实景」。在空间页切换显示方式不会重开相机。单指拖动环视，双指缩放，双击回正。手势只改变观察视角，不改变手机位置、朝向或地图原点。
+
+| 视图 | 适合观察 | 运算方式 |
+| --- | --- | --- |
+| SR | 蓝色人物、行走轨迹、类别模型、候选立面与轮廓 | 暂停新深度推理，保留当前局部实景 |
+| 点云 | 物体间空隙、远近关系、缺测区域 | 根据深度反投影，按原画面着色 |
+| 实景 | 柜门、桌面、楼梯等实际可见表面 | 对相邻采样点构建带纹理的三角面，跳过深度突变处 |
+
+**开始拍摄**　先把设置中的镜头高度调到接近实际值。让画面同时包含远近物体，缓慢向侧面移动。出现「相对深度」时只有当前帧的形状可参考。通过尺度校准后开始融合，左上数据卡可查看内点、推理时间、建图时间、温控等级及按需绘制帧率。跟踪暂停时保留已有表面。自动重建后旧原点和新原点分开处理。
+
+**保存与回看**　在点云或实景模式下，进入「设置 → 保存当前实景」，确认后写入一份本机快照，覆盖前需再次确认。「设置 → 离线回看」关闭相机，可以拖动、缩放或切换点云。点「返回实拍」重新启动定位。保存的纹理可能包含隐私信息，可在设置里删除。没有自动保存、云同步或跨会话重定位。
+
+**估计范围**　当前仅保留最多七张观测中仍可用的局部表面。动态物体用检测框排除，漏检可能留下残影。遮挡、玻璃、反光、远处和细小物体会出现孔洞、弯曲或错位。没有生成从未拍到的背面。请勿用于测量、避障或楼梯导航。
+
+**实现**　MiDaS v2.1 Small 以 256×256 的 RGB 输入预测相对逆深度。用同一曝光时刻的 XRSLAM 地标拟合逆深度的比例和偏移，过滤异常值并做局部校正。校准失败时不累积新数据。相邻视角按重投影融合，剔除已经看穿的旧表面。点云和网格共用几何与纹理。原 SR 物体距离仍由类别、姿态和地面约束估算。两条渲染路径共享定位和世界坐标。
+
+深度模型在独立 CPU 双线程解释器上运行，忙时跳帧，系统温控升高时减频或暂停。OpenGL ES 负责绘制，无 NPU 加速。模型随包提供，不需要下载。实机性能取决于镜头、移动速度和温度。
+
+**离线验证**　[复现步骤](tools/README.md)覆盖 EuRoC 视觉惯性回放、Redwood 室内 RGB-D 样本、四个相机方向、深度断边、重复观测、快照读写和损坏文件。Redwood 相邻五帧各用 96 个真实深度点作为模拟地标，未参与校准的有效采样点每帧绝对误差中位数约 4.8–6.7 厘米，90 分位数约 45–61 厘米。这是单场景算法检查，真实手机的地标、外参和时钟会带来额外误差。
+
+### SR 轮廓与结构
 
 **先看结构，再看类别。** 单摄定位稳定后，保持柜子、台阶或桌子可见，缓慢横移约 30–50 cm，再稍微改变一下拍摄高度。看「识别」中的长线，再到「空间」查看能确认深度的线段和局部面。原地转动或只沿着边的方向移动时，部分线段可能无法测深。单摄默认开启三维轮廓。双摄实验和融合模式仍不建图。
 
@@ -15,10 +37,10 @@
 
 | 底栏 | 功能 |
 | --- | --- |
-| 空间 | 第三人称地图、轨迹、候选立面、三维边线与局部面、物体和桌面高度。点左上数据卡查看定位诊断 |
+| 空间 | SR、彩色点云、实景、第三人称地图、轨迹、候选立面、三维边线与局部面、物体和桌面高度。点左上数据卡查看定位诊断 |
 | 识别 | 当前画面的检测框与置信度。单摄可显示青色结构线，双目融合可对照校正前后的估距 |
 | 相机 | 超广角优先、默认后摄、双目融合、双摄实验、镜头标定 |
-| 设置 | 镜头离地高度、物体方向、结构线与三维轮廓显示、定位诊断、演示和手动重置 |
+| 设置 | 实景保存与回看、镜头离地高度、物体方向、结构线与三维轮廓显示、定位诊断、演示和手动重置 |
 
 双摄实验中底栏切为「双路、深度、点云、相机」，点「相机」可改分辨率、采集策略或退出双摄。切换空间与识别视图保留当前地图。
 
@@ -137,8 +159,8 @@ v0.2.0 针对首版的抖动、漏检闪烁、俯仰不自然和估距偏差进�
 建议在平地上距椅子约 2.5 米处保持镜头高度不变，先静止，再慢慢俯拍并回正。让椅脚完整入镜，观察编号、图标和前向距离。短暂遮挡时图标应变淡，较长遮挡后移除。「识别」保留原始检测结果，便于和三维视图对照。
 
 1. 在系统的「关于手机」中查看 Android 版本。安装条件是 Android 10（API 29）及以上、ARM64 和后摄。系统品牌版本号与 Android API 级别不同。无需 Google Play 服务或 ARCore。
-2. 打开 WorldSR-v0.9.0.apk，按系统提示安装。仅对可信的安装来源授权。测试包使用临时签名，后续如签名变化需卸载旧版后安装。
-3. 竖持手机并允许相机权限。对准光线充足的椅子或站立的人，尽量让目标完整入镜。画面底部的 ms 包括图像转换、推理和目标平滑。
+2. 打开 WorldSR-v1.0.0.apk，按系统提示安装。仅对可信的安装来源授权。测试包使用临时签名，后续如签名变化需卸载旧版后安装。
+3. 竖持手机并允许相机权限。对准光线充足的椅子或站立的人，尽量让目标完整入镜。SR 画面底部的 ms 包括图像转换、推理和目标平滑。
 4. 点击「识别」核对后摄方向、类别、置信度。点击「空间」查看对应位置。目标从画面左侧移动到右侧时，图标也应向右移动。靠近目标时估算距离通常减小。
 5. 点击「设置 → 演示场景」会关闭后摄并显示固定示例。点击「设置 → 返回实拍」恢复相机。若权限被永久拒绝，在系统应用设置中允许相机，再点击「设置 → 手动重置」。
 6. 切到后台后返回，检查后摄能否恢复。连续使用约 3 分钟，记录 Android 版本、首帧等待时间、底部耗时范围、发热与异常提示。反馈时请遮挡人脸和私人信息。
@@ -162,9 +184,10 @@ Android Studio 打开根目录，安装 JDK 17、Android SDK 35 和 Build Tools 
 ```sh
 ./gradlew :app:assembleDebug
 adb install -r app/build/outputs/apk/debug/app-debug.apk
-javac -encoding UTF-8 -d build/check app/src/main/java/org/worldsr/{Target,Tracker,Supports,Pose,Motion,Viewpoint,ImuBuffer,Navigation,Tracking,Stillness,WireMap,Panels,SampleRoom,Structure,Boundaries,FrameStats,Latest,LensChoice,RangeFusion}.java tests/{WalkingTest,RoomTest,GeometryTest,FusionTest,LensChoiceTest,ProjectionTest,LatestTest}.java
+javac -encoding UTF-8 -d build/check app/src/main/java/org/worldsr/{Target,Tracker,Supports,Pose,Motion,Viewpoint,ImuBuffer,Navigation,Tracking,Stillness,DepthCamera,DepthScale,DepthMap,Snapshot,WireMap,Panels,SampleRoom,Structure,Boundaries,FrameStats,Latest,LensChoice,RangeFusion}.java tests/{WalkingTest,RoomTest,GeometryTest,DepthTest,FusionTest,LensChoiceTest,ProjectionTest,LatestTest}.java
 java -ea -cp build/check org.worldsr.RoomTest
 java -ea -cp build/check org.worldsr.GeometryTest
+java -ea -cp build/check org.worldsr.DepthTest
 java -ea -cp build/check org.worldsr.ProjectionTest
 java -ea -cp build/check org.worldsr.WalkingTest
 java -ea -cp build/check org.worldsr.LatestTest
@@ -178,6 +201,7 @@ Windows 使用 gradlew.bat。调试签名与随附 APK 不同。此处交付的 
 
 ## 第三方来源
 
+- [MiDaS v2.1 Small](https://github.com/isl-org/MiDaS/releases/tag/v2_1) 的 model_opt.tflite，Intel ISL，[MIT 许可](app/src/main/assets/MIDAS_LICENSE.txt)。文件校验值与模型链接见 [THIRD_PARTY.txt](app/src/main/assets/THIRD_PARTY.txt)。
 - [QmDeve/AndroidLiquidGlassView](https://github.com/QmDeve/AndroidLiquidGlassView) 的 `com.qmdeve.liquidglass:core:1.1.0`，直接使用其 [AGSL 着色器和 MIT 许可](app/src/main/assets/liquidglass_effect.agsl)。GlassPanel 负责适配独立的 GLSurfaceView。
 
 - [OpenXRLab XRSLAM](https://github.com/openxrlab/xrslam/tree/4beb1a942f33da9afbfae2d70e2c641cfc2bb675)，Apache-2.0。只编译本地跟踪核心和 OpenCV 输入适配，未链接在线定位客户端。依赖 Ceres、Eigen、spdlog 与 fmt 的许可及源码信息见 [VIO_NOTICES.txt](app/src/main/assets/VIO_NOTICES.txt)。

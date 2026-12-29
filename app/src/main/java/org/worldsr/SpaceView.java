@@ -19,15 +19,18 @@ final class SpaceView extends GLSurfaceView implements GLSurfaceView.Renderer {
         final Viewpoint view;
         final List<Boundaries.Wall> walls;
         final WireMap.Mesh mesh;
-        Frame(List<Target> objects,List<Pose> path,Viewpoint view,List<Boundaries.Wall> walls,WireMap.Mesh mesh){
-            this.walls=walls;this.mesh=mesh;
+        final DepthMap.State map;
+        final int style;
+        Frame(List<Target> objects,List<Pose> path,Viewpoint view,List<Boundaries.Wall> walls,WireMap.Mesh mesh,DepthMap.State map,int style){
+            this.walls=walls;this.mesh=mesh;this.style=style;this.map=map;
             this.objects=objects;this.path=path;this.view=view;
         }
     }
     private volatile Frame frame=new Frame(Collections.emptyList(),Collections.emptyList(),
-            new Viewpoint(Pose.HOME,Pose.HOME,F,0),Collections.emptyList(),WireMap.Mesh.EMPTY);
+            new Viewpoint(Pose.HOME,Pose.HOME,F,0),Collections.emptyList(),WireMap.Mesh.EMPTY,DepthMap.State.EMPTY,0);
     static float modelHeight(int id){
         switch(id){
+            case 81:return 1.75f;
             case 0:return 1.74f;
             case 61:case 62:return .95f;
             case 66:return Supports.TABLE;
@@ -50,8 +53,8 @@ final class SpaceView extends GLSurfaceView implements GLSurfaceView.Renderer {
         setRenderer(this);
         setRenderMode(RENDERMODE_WHEN_DIRTY);
     }
-    void show(List<Target> list,List<Pose> path,Viewpoint camera,List<Boundaries.Wall> walls,WireMap.Mesh mesh){
-        frame=new Frame(new ArrayList<>(list),path,camera,walls,mesh);
+    void show(List<Target> list,List<Pose> path,Viewpoint camera,List<Boundaries.Wall> walls,WireMap.Mesh mesh,DepthMap.State map,int style){
+        frame=new Frame(new ArrayList<>(list),path,camera,walls,mesh,map,style);
         requestRender();
     }
     private int compile(int type,String code){
@@ -63,7 +66,13 @@ final class SpaceView extends GLSurfaceView implements GLSurfaceView.Renderer {
         if(ok[0]==0)throw new IllegalStateException(glGetShaderInfoLog(shader));
         return shader;
     }
+    private TwinRenderer twin;
+    volatile boolean unavailable;
+    volatile int renderRate;
+    private int frames;
+    private long since;
     public void onSurfaceCreated(GL10 unused,EGLConfig config){
+        twin=null;unavailable=false;since=0;frames=0;
         program=glCreateProgram();
         glAttachShader(program,compile(GL_VERTEX_SHADER,
             "attribute vec3 a; attribute vec3 rgb; varying lowp vec3 v;"+
@@ -189,6 +198,11 @@ final class SpaceView extends GLSurfaceView implements GLSurfaceView.Renderer {
             case 75:box(0,.006f,0,.38f,.035f,.14f,steel);break;
             case 83:box(0,.006f,0,.17f,.043f,.22f,blue);break;
             case 45:case 50:box(0,.006f,0,.16f,.135f,.16f,white);break;
+            case 81:
+                box(0,0,0,.72f,1.74f,.66f,steel);
+                box(0,.61f,-.335f,.715f,1.12f,.035f,white);
+                box(0,.035f,-.335f,.715f,.555f,.035f,white);
+                box(-.25f,.71f,-.375f,.03f,.42f,.045f,dark);break;
             case 71:
                 box(0,.01f,0,.64f,.04f,.4f,steel);
                 box(0,.05f,.16f,.64f,.42f,.05f,dark);break;
@@ -344,18 +358,28 @@ final class SpaceView extends GLSurfaceView implements GLSurfaceView.Renderer {
         Frame current=frame;
         view=current.view;
         glClear(GL_COLOR_BUFFER_BIT|GL_DEPTH_BUFFER_BIT);
+        long now=android.os.SystemClock.elapsedRealtime();
+        if(since==0)since=now;
+        if(now-since>=1000){
+            renderRate=Math.round(1000f*frames/(now-since));frames=0;since=now;
+        }
+        frames++;
+        boolean show=current.style!=0&&current.map.points>0&&!unavailable;
+        if(show&&twin==null)try{twin=new TwinRenderer();}
+        catch(RuntimeException e){unavailable=true;show=false;android.util.Log.e("WorldSR","Texture shader",e);}
+        if(twin!=null)twin.draw(current.map,view,current.style,aspect,getHeight());
         glUseProgram(program);
         glEnableVertexAttribArray(pos);
         glEnableVertexAttribArray(tint);
         data.clear();
         floor();
         flush(GL_TRIANGLES);
-        boundaries(current.walls);
+        if(!show)boundaries(current.walls);
         flush(GL_TRIANGLES);
         walker(current.path);
-        for(Target t:current.objects)if(t.z>-.85f)model(t);
+        for(Target t:current.objects)if(t.z>-.85f&&(!show||t.id==0))model(t);
         lift=0;
         flush(GL_TRIANGLES);
-        contours(current.mesh);
+        if(!show)contours(current.mesh);
     }
 }

@@ -26,6 +26,8 @@ public class JniReplay {
         ImuBuffer imu=new ImuBuffer();
         double[] result=new double[610];
         Tracking tracking=new Tracking();
+        DepthMap dense=new DepthMap();
+        int attempts=0,scaled=0,peakLayers=0,peakFaces=0;
         Stillness frameCheck=new Stillness();
         WireMap wire=new WireMap();
         int maxEdges=0,maxFaces=0;
@@ -63,6 +65,24 @@ public class JniReplay {
                     if(tracking.accept(result,stamp/1000000,attitude,
                             frameCheck.matches(gray,768,752,480,stamp/1000000,imu.quiet(n)))){
                         tracked++;
+                        if(args.length>2&&tracking.active()&&frames%5==0&&!black){
+                            float[] prediction=new float[256*256];
+                            try(DataInputStream file=new DataInputStream(new BufferedInputStream(
+                                    new FileInputStream(args[2]+"/"+stamp+".bin")))){
+                                for(int i=0;i<prediction.length;i++)prediction[i]=file.readFloat();
+                            }
+                            // EuRoC images themselves are upright, not portrait phone images.
+                            DepthCamera camera=new DepthCamera(752,480,0,130,tracking.generation,k,
+                                    attitude,tracking.current,result,size);
+                            DepthMap.State state=dense.update(camera,prediction,new byte[256*256*4],Collections.emptyList());
+                            attempts++;
+                            if(state.scale!=null&&state.scale.hits>0){
+                                scaled++;peakFaces=Math.max(peakFaces,state.faces);
+                                peakLayers=Math.max(peakLayers,state.layers.size());
+                            }
+                            for(DepthMap.Surface surface:state.layers)
+                                assert surface.camera.generation==tracking.generation;
+                        }
                         if(tracking.generation>0&&restored<0){
                             restored=frames;room=new Boundaries();wire=new WireMap();
                         }
@@ -89,6 +109,10 @@ public class JniReplay {
                 frames++;
             }
         }finally{NativeVio.destroy(handle);}
+        if(args.length>2){
+            System.out.println("Depth calibrated="+scaled+"/"+attempts+" peak layers="+peakLayers+" triangles="+peakFaces);
+            assert scaled>10&&peakLayers>1&&peakFaces>2000;
+        }
         if(extended){
             lines.close();
             System.out.println("Peak 3D edges="+maxEdges+" faces="+maxFaces+

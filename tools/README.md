@@ -26,11 +26,37 @@ cmake --build "$D/linux" --target replay worldvio -j 2
 python3 tests/evaluate.py "$MAV" "$D/trajectory.csv"
 J=app/src/main/java/org/worldsr
 unzip -p "$D/opencv.aar" classes.jar > "$D/cv.jar"
-javac -encoding UTF-8 -cp "$D/cv.jar" -d "$D/classes" "$J"/{Target,Tracker,Supports,Pose,Motion,Viewpoint,ImuBuffer,Navigation,Tracking,Stillness,WireMap,Panels,SampleRoom,Structure,LineDetector,Boundaries,NativeVio}.java tests/{RoomTest,GeometryTest,LineTest,JniReplay}.java
+javac -encoding UTF-8 -cp "$D/cv.jar" -d "$D/classes" "$J"/{Target,Tracker,Supports,Pose,Motion,Viewpoint,ImuBuffer,Navigation,Tracking,Stillness,DepthCamera,DepthScale,DepthMap,Snapshot,WireMap,Panels,SampleRoom,Structure,LineDetector,Boundaries,NativeVio}.java tests/{RoomTest,GeometryTest,DepthTest,LineTest,JniReplay}.java
 java -ea -cp "$D/classes" org.worldsr.RoomTest
 java -ea -cp "$D/classes" org.worldsr.GeometryTest
+java -ea -cp "$D/classes" org.worldsr.DepthTest
 java -ea -cp "$D/classes:$D/cv.jar" org.worldsr.LineTest "$D/libopencv_java490.so"
 LD_LIBRARY_PATH="$D:$D/linux" java -ea -Djava.library.path="$D/linux" -cp "$D/classes:$D/cv.jar" org.worldsr.JniReplay "$MAV" "$D/libopencv_java490.so"
 ```
 
 replay 使用数据集的完整标定，按时间对齐真值，计算不带尺度调整的 SE(3) 对齐误差。JniReplay 把惯性向量转换为模拟 Android 坐标，测试带行填充的直接缓冲区、时间插值、遮挡和静态图像。提供第二个参数时回放 820 帧，加入 20 帧遮挡和自动重建，并验证亮度图上的长线与同帧三维地标关联。不提供第二个参数时运行 430 帧简短回放。它没有模拟手机驱动、自动曝光或真实手机姿态服务。Android 运行性能、精度和温升须在设备上验证。
+
+### 端侧深度模型的离线检查
+
+沿用上面的 Linux JNI 环境，在项目根目录执行。准备 Python 3.11 虚拟环境，使用与 APK 同版本的 TensorFlow Lite CPU 运行库。下载 [Open3D 的 SampleRedwoodRGBDImages](https://github.com/isl-org/open3d_downloads/releases/download/20220201-data/SampleRedwoodRGBDImages.zip)，将解压后含有 color 和 depth 两个目录的路径赋给 REDWOOD。数据集和推理结果无需提交。
+
+```bash
+python -m pip install tflite-runtime==2.14.0 numpy==1.26.4 Pillow
+python tools/replay_depth.py "$MAV" "$D/predictions"
+LD_LIBRARY_PATH="$D:$D/linux" java -ea -Djava.library.path="$D/linux" -cp "$D/classes:$D/cv.jar" org.worldsr.JniReplay "$MAV" "$D/libopencv_java490.so" "$D/predictions"
+python tools/replay_depth.py --redwood "$REDWOOD" "$D/redwood-predictions"
+javac -encoding UTF-8 -cp "$D/classes" -d "$D/classes" tests/RgbdTest.java
+java -ea -cp "$D/classes" org.worldsr.RgbdTest "$REDWOOD" "$D/redwood-predictions"
+```
+
+EuRoC 的 cam0 图像本身是正向的，回放每五帧推理一次，使用同一时刻的位姿和三维地标。v1.0.0 在 820 帧中取 164 帧推理，排除遮挡和定位无效的帧后，131 帧进入校准，128 帧通过一致性检查。插入的 20 帧黑屏中没有有效定位，第 471 帧恢复。检查每个保留的表面都来自当前地图。通过率只反映内部一致性。
+
+Redwood 的五帧来自同一场景。每帧随机选择 96 个有效真值点模拟稀疏地标，其余有效网格点按原始深度图计算误差。每帧单独建图，不传递历史深度。这五帧用于比较和选择局部校正方案，样本之间高度相关，结果不代表新场景或手机精度。
+
+| 帧 | 留出点数 | 拟合内点 | 绝对误差中位数（米） | 绝对误差 P90（米） | 平均绝对相对误差 |
+| --- | --- | --- | --- | --- | --- |
+| 0 | 8360 | 77 | 0.048 | 0.611 | 0.089 |
+| 1 | 8391 | 76 | 0.061 | 0.504 | 0.083 |
+| 2 | 8408 | 79 | 0.052 | 0.568 | 0.084 |
+| 3 | 8423 | 73 | 0.067 | 0.450 | 0.082 |
+| 4 | 8433 | 78 | 0.060 | 0.449 | 0.077 |

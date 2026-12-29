@@ -2,7 +2,7 @@ package org.worldsr;
 
 import android.content.Context;
 import android.graphics.*;
-import android.view.View;
+import android.view.*;
 import java.util.*;
 
 final class Scene extends View {
@@ -18,8 +18,39 @@ final class Scene extends View {
         showMesh=!showMesh;
         if(!raw&&!dual)redrawSpace();
     }
+    private Snapshot saved;
+    boolean reviewing(){return saved!=null;}
+    Snapshot capture(){
+        if(demo||raw||style==0||map.points==0||map.scale!=null&&map.scale.hits==0)return null;
+        return new Snapshot(map,view.actor,space.zoom);
+    }
+    void review(Snapshot room){
+        saved=room;
+        map=room.map;space.zoom=room.zoom;
+        style=2;status="离线回看";render(true);
+    }
+    volatile int style=2;
+    private DepthMap.State map=DepthMap.State.EMPTY;
+    private String depthStatus="正在准备深度";
+    String depthInfo="";
+    private float orbitYaw,orbitPitch,scale=1;
+    void reconstructed(DepthMap.State state,String label,String info){
+        if(state!=null)map=state;
+        depthStatus=label;depthInfo=info;
+        if(!raw&&style!=0)redrawSpace();
+        invalidate();
+    }
+    void forgetDepth(){
+        map=DepthMap.State.EMPTY;depthInfo="";depthStatus="正在准备深度";
+        if(!raw)redrawSpace();
+    }
+    void style(int next){
+        style=next;
+        if(demo||motion!=null)render(true);
+        else {redrawSpace();invalidate();}
+    }
     private void redrawSpace(){
-        space.show(targets,path,view,walls,showMesh?mesh:WireMap.Mesh.EMPTY);
+        space.show(targets,path,view,walls,showMesh?mesh:WireMap.Mesh.EMPTY,map,style);
     }
     Bitmap second,lastShown;
     int layer,frames,shown;
@@ -31,30 +62,36 @@ final class Scene extends View {
         primaryStamp=timestamp;
         input=a;second=b;status=stats;invalidate();
     }
-    @Override public boolean onTouchEvent(android.view.MotionEvent event){
-        if(dual||raw)return false;
-        float u=getWidth()/390f;
-        if(!demo&&!navigation.isEmpty()&&event.getX()<282*u&&event.getY()>=78*u&&event.getY()<=145*u){
-            if(event.getAction()==android.view.MotionEvent.ACTION_UP){
-                ((Main)getContext()).ui.diagnostics();
-            }
+    private final ScaleGestureDetector pinch;
+    private final GestureDetector gestures;
+    private boolean multitouch;
+    private void orbit(){
+        if(demo||motion!=null)render(true);
+    }
+    private boolean tap(MotionEvent event){
+        float unit=getWidth()/390f;
+        if(!demo&&!navigation.isEmpty()&&event.getX()<282*unit&&event.getY()>=78*unit&&event.getY()<=145*unit){
+            ((Main)getContext()).ui.diagnostics();
             return true;
         }
-        if(!arrows)return false;
-        if(event.getAction()==android.view.MotionEvent.ACTION_UP){
-            float unit=getWidth()/390f;
-            for(Map.Entry<RectF,Target> hit:labelsHit.entrySet()){
-                if(!hit.getKey().contains(event.getX()/unit,event.getY()/unit))continue;
-                Target obj=hit.getValue();
-                if(demo){
-                    Target rotated=obj.snapshot(1);
-                    rotated.yaw=Tracker.wrap(obj.yaw+Math.PI/4);
-                    targets.set(targets.indexOf(obj),rotated);
-                    redrawSpace();invalidate();
-                }else ((Main)getContext()).correct(obj.trackId);
-                break;
-            }
+        if(arrows)for(Map.Entry<RectF,Target> hit:labelsHit.entrySet()){
+            if(!hit.getKey().contains(event.getX()/unit,event.getY()/unit))continue;
+            Target obj=hit.getValue();
+            if(demo){
+                for(Target item:world)if(item.trackId==obj.trackId){
+                    item.yaw=Tracker.wrap(item.yaw+Math.PI/4);
+                }
+                orbit();
+            }else ((Main)getContext()).correct(obj.trackId);
+            break;
         }
+        return true;
+    }
+    @Override public boolean onTouchEvent(MotionEvent event){
+        if(dual||raw)return false;
+        if(event.getActionMasked()==MotionEvent.ACTION_DOWN)multitouch=false;
+        if(event.getPointerCount()>1)multitouch=true;
+        pinch.onTouchEvent(event);gestures.onTouchEvent(event);
         return true;
     }
     void dualPanel(Canvas c){
@@ -114,7 +151,32 @@ final class Scene extends View {
     float height;
     final SpaceView space;
     boolean oriented;
-    Scene(Context c,SpaceView view){super(c);space=view;}
+    Scene(Context c,SpaceView view){
+        super(c);space=view;
+        pinch=new ScaleGestureDetector(c,new ScaleGestureDetector.SimpleOnScaleGestureListener(){
+            @Override public boolean onScale(ScaleGestureDetector d){
+                scale=Math.max(.52f,Math.min(2.65f,scale*d.getScaleFactor()));
+                orbit();return true;
+            }
+        });
+        pinch.setQuickScaleEnabled(false);
+        gestures=new GestureDetector(c,new GestureDetector.SimpleOnGestureListener(){
+            @Override public boolean onDown(MotionEvent e){return true;}
+            @Override public boolean onScroll(MotionEvent e,MotionEvent end,float dx,float dy){
+                if(!multitouch){
+                    orbitYaw=Tracker.wrap(orbitYaw+dx*4.6/getWidth());
+                    orbitPitch=Math.max(-1,Math.min(1,orbitPitch-dy*2/getWidth()));
+                    orbit();
+                }
+                return true;
+            }
+            @Override public boolean onDoubleTap(MotionEvent e){
+                orbitYaw=orbitPitch=0;scale=1;orbit();return true;
+            }
+            @Override public boolean onSingleTapConfirmed(MotionEvent e){return tap(e);}
+        });
+        gestures.setIsLongpressEnabled(false);
+    }
     private List<Target> world=Collections.emptyList();
     private List<Pose> path=Collections.emptyList();
     private Pose position=Pose.HOME;
@@ -141,6 +203,7 @@ final class Scene extends View {
         mesh=geometry;
         if(generation!=map){
             generation=map;
+            forgetDepth();
             rebasedUntil=android.os.SystemClock.elapsedRealtime()+4000;
             path=Collections.emptyList();world=Collections.emptyList();labelsHit.clear();
             follow=new Viewpoint.Follow();
@@ -164,8 +227,10 @@ final class Scene extends View {
     };
     private void render(boolean fresh){
         long now=android.os.SystemClock.elapsedRealtime();
-        if(!scheduled){scheduled=true;postOnAnimation(animate);}
-        Viewpoint next=follow.tick(now,position,motion.live(now),space.zoom);
+        if(!demo&&!scheduled){scheduled=true;postOnAnimation(animate);}
+        Viewpoint base=saved!=null?new Viewpoint(saved.actor,saved.actor,space.zoom,0):demo?new Viewpoint(Pose.HOME,Pose.HOME,space.zoom,0):
+                follow.tick(now,position,motion.live(now),space.zoom);
+        Viewpoint next=base.orbit(orbitYaw,orbitPitch,scale,style!=0&&map.points>0?1.75f:0);
         if(!fresh&&Math.abs(next.camera.yaw-view.camera.yaw)<.0015f&&
                 Math.abs(next.camera.pitch-view.camera.pitch)<.0015f&&
                 Math.abs(next.actor.yaw-view.actor.yaw)<.002f&&
@@ -179,13 +244,14 @@ final class Scene extends View {
         invalidate();
     }
     void message(String s){
-        fusionInfo="";lens="";since=0;frames=shown=0;lastShown=null;status=s;
+        saved=null;fusionInfo="";lens="";since=0;frames=shown=0;lastShown=null;status=s;
         targets=new ArrayList<>();world=Collections.emptyList();
         generation=0;mesh=WireMap.Mesh.EMPTY;rebasedUntil=0;segments=null;details="";rise=0;
         path=Collections.emptyList();position=Pose.HOME;navigation="";walls=Collections.emptyList();active=false;
         follow=new Viewpoint.Follow();oriented=false;
         view=new Viewpoint(Pose.HOME,Pose.HOME,SpaceView.F,0);
-        motion=null;redrawSpace();
+        orbitYaw=orbitPitch=0;scale=1;
+        motion=null;forgetDepth();
         input=second=null;labelsHit.clear();invalidate();
     }
     void update(List<Target> list,Bitmap image,long ms,Pose pose,int cm,Motion sensors){
@@ -208,7 +274,8 @@ final class Scene extends View {
             obj.trackId=targets.size()+1;
             obj.yaw=new float[]{2.65f,-1.25f,2.9f,2.9f,-2.35f}[targets.size()];obj.x=row[1];obj.z=row[2];targets.add(obj);
         }
-        redrawSpace();status="模拟数据";invalidate();
+        world=new ArrayList<>(targets);
+        status="模拟数据";render(true);
     }
     void text(Canvas c,String s,float x,float y,float size,int color,boolean center){
         p.setColor(color);p.setTextSize(size);p.setTextAlign(center?Paint.Align.CENTER:Paint.Align.LEFT);
@@ -281,7 +348,7 @@ final class Scene extends View {
                 if(!overlap)break;
                 box.offset(0,t.id==66?24:-24);
             }
-            if(overlap||box.bottom>height-dockInset*390f/getWidth()-58||box.top<(demo?75:navigation.isEmpty()?111:149))continue;
+            if(overlap||box.bottom>height-dockInset*390f/getWidth()-58||box.top<(demo?75:navigation.isEmpty()?111:210))continue;
             labelsHit.put(box,t);
             occupied.add(box);
             p.setColor(0xeaffffff);c.drawRoundRect(box,11,11,p);
@@ -301,8 +368,10 @@ final class Scene extends View {
         float bottom=height-dockInset/unit;
         if(dual){height=bottom;dualPanel(c);return;}
         if(raw)c.drawColor(0xfff6f8fa);
+        boolean dense=reviewing()||!raw&&style!=0&&!demo&&fusionInfo.isEmpty()&&!navigation.isEmpty();
         if(!raw){
-            labels(c);
+            if(!dense||map.points==0||space.unavailable)labels(c);else labelsHit.clear();
+            if(dense&&map.points>0)panel(c,13,12,246,72,18);
             if(oriented && !demo)radar(c);
             if(!demo&&!navigation.isEmpty()){
                 panel(c,16,76,282,146,19);
@@ -345,13 +414,13 @@ final class Scene extends View {
         p.setFakeBoldText(true);
         text(c,"WorldSR",22,42,26,ink,false);p.setFakeBoldText(false);
         String viewName=raw?"相机识别":oriented?"第三人称 · 空间定位":"第三人称 · 短时跟踪";
-        text(c,demo?"演示场景":viewName+(lens.isEmpty()?"":"  /  "+lens),23,66,13,muted,false);
+        text(c,reviewing()?"本机实景  /  相机已关闭":demo?"演示场景":viewName+(lens.isEmpty()?"":"  /  "+lens),23,66,13,muted,false);
         panel(c,273,19,372,54,18);
         p.setColor(demo?0xffff9e30:blue);c.drawCircle(290,36,4,p);
         int live=0;
         for(Target t:targets)if(t.opacity==1)live++;
-        text(c,live+" 个目标",303,41,14,ink,false);
-        if(targets.isEmpty() && status.endsWith("ms") && (active||raw))text(c,"请将后摄对准人、椅子或沙发",195,165,15,muted,true);
+        text(c,reviewing()?map.layers.size()+" 帧":live+" 个目标",303,41,14,ink,false);
+        if(raw&&targets.isEmpty() && status.endsWith("ms"))text(c,"请将后摄对准人、椅子或沙发",195,165,15,muted,true);
         if(!fusionInfo.isEmpty()){
             p.setColor(0xf0ffffff);
             float top=79;
@@ -360,10 +429,18 @@ final class Scene extends View {
         }
         boolean rebased=android.os.SystemClock.elapsedRealtime()<rebasedUntil;
         String readout=rebased?"已自动恢复   ·   新原点 "+(generation+1):status;
+        if(dense&&!rebased)readout=space.unavailable?"着色器不可用 · 回退 SR":
+                !active&&map.scale!=null&&map.scale.hits>0?"跟踪暂停 · 保留地图":depthStatus;
+        if(reviewing())readout="离线回看   ·   "+map.points+" 点   ·   "+map.faces+" 面";
         p.setTextSize(12.5f);
         float half=Math.min(180,p.measureText(readout)/2+17);
         if(!readout.isEmpty())panel(c,195-half,bottom-57,195+half,bottom-28,14);
         text(c,readout,195,bottom-38,12.5f,ink,true);
+        if(dense){
+            panel(c,66,bottom-27,324,bottom-2,12);
+            text(c,"拖动环视   ·   双指缩放   ·   双击回正",195,bottom-10,11.5f,muted,true);
+            return;
+        }
         text(c,raw&&!fusionInfo.isEmpty()?"绿色框  ·  单目 → 融合后的前向距离":arrows&&!raw?"点标签转 45°  ·  蓝色为运动估计，灰色为参考":demo?"结构示例  ·  相机已关闭":raw?(showLines&&segments!=null?"青色长线 "+segments.length/4+" 条   ·   蓝框为识别结果":"本地识别  /  置信度 ≥ 42%"):!fusionInfo.isEmpty()?"双目测距  ·  仅转向，暂停位移":active?(showMesh&&mesh.edges.isEmpty()?"对准边缘缓慢横移，积累不同视角":showMesh?"三维边 "+mesh.edges.size()+" 条   ·   局部面 "+mesh.faces.size()+" 片   ·   每格 1 米":"每格 1 米  ·  青色为候选立面  ·  淡色为记忆"):"对准有纹理的场景，缓慢横移  ·  点左上卡片看诊断",195,bottom-10,11.5f,muted,true);
     }
 }

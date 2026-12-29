@@ -253,3 +253,8 @@ WorldSR uses OpenCV 4.10.0 (https://opencv.org), distributed under the
 Apache License 2.0 above. Copyright OpenCV contributors.
 Packaged native runtime: LLVM libc++ (Apache-2.0 WITH LLVM-exception).
 https://github.com/llvm/llvm-project/blob/main/libcxx/LICENSE.TXT
+
+MiDaS v2.1 small, Intel ISL, distributed under the MIT license.
+Model: https://github.com/isl-org/MiDaS/releases/download/v2_1/model_opt.tflite
+Packaged unchanged as midas.tflite. See MIDAS_LICENSE.txt.
+SHA-256: 93d871071edff1218973ce25ee27ce95ccd20450c70a55e1b89efa3f5a772cdd

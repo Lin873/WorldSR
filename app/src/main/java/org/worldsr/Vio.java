@@ -20,6 +20,10 @@ final class Vio {
     Boundaries room=new Boundaries();
     WireMap wire=new WireMap();
     private int lastCm;
+    private int measured;
+    DepthCamera snapshot(Pose pose,int cm){
+        return new DepthCamera(w,h,angle,cm,track.generation,k,pose,track.current,result,measured);
+    }
     private LineDetector detector;
     private Structure lines=Structure.NONE;
     private boolean lineError;
@@ -117,6 +121,7 @@ final class Vio {
         return lines.portrait(w,h,angle);
     }
     Pose process(Image image,long stamp,Pose attitude,int cm){
+        measured=0;
         if(!enabled)return track.published().apply(attitude);
         long ms=stamp/1000000;
         if(lastFrame!=0&&stamp-lastFrame>285_000_000L)interrupt(ms,"图像中断");
@@ -147,6 +152,7 @@ final class Vio {
                     room=new Boundaries();wire=new WireMap();lastCm=cm;
                 }
                 state=track.active()?(track.stationary?"静止锁定":"跟踪"):track.rebuilding()?"自动重建":"稳定中";
+                if(track.active())measured=used;
                 if(track.active()&&room.due(ms)){
                     detect(plane,stamp);
                     room.observe(result,used,track.current,cm*.01f,ms,lines,k);
