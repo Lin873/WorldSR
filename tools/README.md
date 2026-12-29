@@ -26,10 +26,11 @@ cmake --build "$D/linux" --target replay worldvio -j 2
 python3 tests/evaluate.py "$MAV" "$D/trajectory.csv"
 J=app/src/main/java/org/worldsr
 unzip -p "$D/opencv.aar" classes.jar > "$D/cv.jar"
-javac -encoding UTF-8 -cp "$D/cv.jar" -d "$D/classes" "$J"/{Target,Tracker,Supports,Pose,Motion,Viewpoint,ImuBuffer,Navigation,Tracking,Stillness,DepthCamera,DepthScale,DepthMap,Snapshot,WireMap,Panels,SampleRoom,Structure,LineDetector,Boundaries,NativeVio}.java tests/{RoomTest,GeometryTest,DepthTest,LineTest,JniReplay}.java
+javac -encoding UTF-8 -cp "$D/cv.jar" -d "$D/classes" "$J"/{Target,Tracker,Supports,Pose,Motion,Viewpoint,ImuBuffer,Navigation,Tracking,Stillness,DepthCamera,DepthScale,DepthPlanes,DepthReferences,DepthMap,Snapshot,WireMap,Panels,SampleRoom,Structure,LineDetector,Boundaries,NativeVio}.java tests/{RoomTest,GeometryTest,DepthTest,SurfaceTest,LineTest,JniReplay}.java
 java -ea -cp "$D/classes" org.worldsr.RoomTest
 java -ea -cp "$D/classes" org.worldsr.GeometryTest
 java -ea -cp "$D/classes" org.worldsr.DepthTest
+java -ea -cp "$D/classes" org.worldsr.SurfaceTest
 java -ea -cp "$D/classes:$D/cv.jar" org.worldsr.LineTest "$D/libopencv_java490.so"
 LD_LIBRARY_PATH="$D:$D/linux" java -ea -Djava.library.path="$D/linux" -cp "$D/classes:$D/cv.jar" org.worldsr.JniReplay "$MAV" "$D/libopencv_java490.so"
 ```
@@ -49,14 +50,20 @@ javac -encoding UTF-8 -cp "$D/classes" -d "$D/classes" tests/RgbdTest.java
 java -ea -cp "$D/classes" org.worldsr.RgbdTest "$REDWOOD" "$D/redwood-predictions"
 ```
 
-EuRoC 的 cam0 图像本身是正向的，回放每五帧推理一次，使用同一时刻的位姿和三维地标。v1.0.0 在 820 帧中取 164 帧推理，排除遮挡和定位无效的帧后，131 帧进入校准，128 帧通过一致性检查。插入的 20 帧黑屏中没有有效定位，第 471 帧恢复。检查每个保留的表面都来自当前地图。通过率只反映内部一致性。
+EuRoC 的 cam0 图像本身是正向的，回放每五帧推理一次，使用同一时刻的位姿和三维地标。v1.0.1 在 820 帧中取 164 帧推理，排除遮挡和定位无效的帧后，131 帧进入校准，128 帧通过一致性检查。插入的 20 帧黑屏中没有有效定位，第 471 帧恢复。检查每个保留的表面都来自当前地图。本轮回放中 105 帧使用了立面校正，112 帧复用了视角参考。通过率只反映内部一致性。
 
 Redwood 的五帧来自同一场景。每帧随机选择 96 个有效真值点模拟稀疏地标，其余有效网格点按原始深度图计算误差。每帧单独建图，不传递历史深度。这五帧用于比较和选择局部校正方案，样本之间高度相关，结果不代表新场景或手机精度。
 
 | 帧 | 留出点数 | 拟合内点 | 绝对误差中位数（米） | 绝对误差 P90（米） | 平均绝对相对误差 |
 | --- | --- | --- | --- | --- | --- |
-| 0 | 8360 | 77 | 0.048 | 0.611 | 0.089 |
-| 1 | 8391 | 76 | 0.061 | 0.504 | 0.083 |
-| 2 | 8408 | 79 | 0.052 | 0.568 | 0.084 |
-| 3 | 8423 | 73 | 0.067 | 0.450 | 0.082 |
-| 4 | 8433 | 78 | 0.060 | 0.449 | 0.077 |
+| 0 | 8360 | 77 | 0.038 | 0.611 | 0.087 |
+| 1 | 8391 | 76 | 0.055 | 0.504 | 0.082 |
+| 2 | 8408 | 79 | 0.044 | 0.567 | 0.081 |
+| 3 | 8423 | 73 | 0.056 | 0.450 | 0.079 |
+| 4 | 8433 | 78 | 0.043 | 0.451 | 0.073 |
+
+### v1.0.1 表面和重复观测回归
+
+- SurfaceTest 构造 2.8 米远的垂直背景，向深度预测注入起伏。3,390 个背景点的平均绝对误差由 v1.0.0 的 9.4 厘米降至 4.9 厘米。前景板和小物体仍应分别位于约 1.35 米和 1.1 米。
+- 在中间插入九个方向的图像，回到原视角时给地标距离乘以 0.79。目标宽度的变化由 21% 降至 2.1%。另检查偏转 0.09 弧度、真实前移、重复观测、新原点和场景切换。合成输入只检验特定扰动下的行为。
+- RgbdTest 还会固定 Redwood 第一张图像与深度预测，分别换用六组稀疏地标。独立拟合和启用历史融合时，相对首次观测的平均深度变化分别为 4.92 和 0.39 厘米。这里测量重复性，首次观测本身可能有偏差。该检查与上表的单帧绝对误差分开统计。

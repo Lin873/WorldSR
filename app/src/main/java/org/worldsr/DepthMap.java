@@ -44,7 +44,7 @@ final class DepthMap {
             float lo=Math.min(depth[a],Math.min(depth[b],depth[c]));
             float hi=Math.max(depth[a],Math.max(depth[b],depth[c]));
             // Cut occlusion boundaries instead of stretching the foreground into the wall.
-            if(hi-lo>.035f+.067f*lo)return i;
+            if(hi-lo>.024f+.045f*lo)return i;
             out[i++]=(short)a;out[i++]=(short)b;out[i++]=(short)c;
             return i;
         }
@@ -60,11 +60,18 @@ final class DepthMap {
             for(Surface s:layers){p+=s.points.length;t+=s.triangles.length/3;}
             points=p;faces=t;
         }
+        int renderStyle(int selected){
+            // A relative prediction may be rescaled on every frame. Do not
+            // paint it as a measured textured surface while waiting for VIO.
+            return selected==2&&scale!=null&&scale.hits==0?1:selected;
+        }
         String status(){
             if(scale==null)return layers.isEmpty()?"等待深度":"标定不足 · 保留地图";
-            return scale.hits==0?"相对深度 · 未入图":"融合 "+layers.size()+" 帧";
+            return scale.hits==0?"相对点云 · 等待距离校准":"融合 "+layers.size()+" 帧";
         }
     }
+    private final DepthReferences references=new DepthReferences();
+    int planePoints,alignedPoints;
     private List<Surface> history=Collections.emptyList();
     private static int columns(float span){return Math.round(112*span)+1;}
     private static int index(float u,float v){
@@ -157,9 +164,12 @@ final class DepthMap {
         }
     }
     State update(DepthCamera view,float[] prediction,byte[] color,List<Target> boxes){
+        planePoints=alignedPoints=0;
         if(!history.isEmpty()){
             DepthCamera old=history.get(0).camera;
-            if(old.generation!=view.generation||old.cm!=view.cm)history=Collections.emptyList();
+            if(old.generation!=view.generation||old.cm!=view.cm){
+                history=Collections.emptyList();references.clear();
+            }
         }
         DepthScale scale=calibrate(view,prediction,boxes);
         if(scale==null&&history.isEmpty())scale=DepthScale.relative(prediction);
@@ -190,7 +200,11 @@ final class DepthMap {
         }
         if(count<z.length/12)return new State(history,null,view.landmarks.length);
 
-        if(metric)refine(view,prediction,boxes,scale,z,w,h);
+        if(metric){
+            refine(view,prediction,boxes,scale,z,w,h);
+            planePoints=DepthPlanes.correct(view,z,vertices,w,h);
+            alignedPoints=references.apply(view,scale,z,vertices,color,w,h);
+        }
         List<Surface> next=new ArrayList<>();
         float[] sum=new float[z.length],uvz=new float[3];
         int[] hits=new int[z.length];

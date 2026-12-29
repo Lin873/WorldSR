@@ -50,7 +50,7 @@ final class Scene extends View {
         else {redrawSpace();invalidate();}
     }
     private void redrawSpace(){
-        space.show(targets,path,view,walls,showMesh?mesh:WireMap.Mesh.EMPTY,map,style);
+        space.show(targets,path,view,walls,showMesh?mesh:WireMap.Mesh.EMPTY,map,map.renderStyle(style));
     }
     Bitmap second,lastShown;
     int layer,frames,shown;

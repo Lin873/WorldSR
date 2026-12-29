@@ -1,5 +1,6 @@
 package org.worldsr;
 
+import java.util.*;
 import org.worldsr.WireMap.Camera;
 import org.worldsr.WireMap.V;
 
@@ -10,9 +11,15 @@ final class DepthCamera {
     final int width,height,angle,cm,generation;
     final float spanU,spanV;
     final V[] landmarks;
+    final List<Boundaries.Wall> walls;
 
     DepthCamera(int w,int h,int angle,int cm,int generation,double[] k,
                 Pose pose,Navigation nav,double[] sample,int count){
+        this(w,h,angle,cm,generation,k,pose,nav,sample,count,Collections.emptyList());
+    }
+    DepthCamera(int w,int h,int angle,int cm,int generation,double[] k,
+                Pose pose,Navigation nav,double[] sample,int count,List<Boundaries.Wall> walls){
+        this.walls=walls;
         width=w;height=h;this.angle=angle;this.cm=cm;this.generation=generation;
         spanU=(angle%180==0?w:h)/(float)Math.max(w,h);
         spanV=(angle%180==0?h:w)/(float)Math.max(w,h);

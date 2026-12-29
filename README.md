@@ -1,12 +1,19 @@
-# WorldSR 1.0.0
+# WorldSR 1.0.1
 
 面向 Android 手机的第三人称场景感知实验。Apache-2.0 开源。蓝色人物代表持机者，网格上显示物体与行走轨迹。仅申请相机权限，全程本地推理，默认只在内存建图。主动保存后会在应用私有目录保留一份带纹理的实景。
 
-**[下载 WorldSR-v1.0.0.apk](https://raw.githubusercontent.com/Lin873/WorldSR/downloads/WorldSR-v1.0.0.apk)** · [SHA-256](https://raw.githubusercontent.com/Lin873/WorldSR/downloads/WorldSR-v1.0.0.apk.sha256)
+**[下载 WorldSR-v1.0.1.apk](https://raw.githubusercontent.com/Lin873/WorldSR/downloads/WorldSR-v1.0.1.apk)** · [SHA-256](https://raw.githubusercontent.com/Lin873/WorldSR/downloads/WorldSR-v1.0.1.apk.sha256)
 
-与 v0.9.0 同测试签名，可覆盖安装。Android 10 以上 ARM64。无需 ARCore，仅申请相机权限。
+与 v1.0.0 同测试签名，可覆盖安装。Android 10 以上 ARM64。无需 ARCore，仅申请相机权限。
 
-### v1.0.0 · 从线框到实景
+### v1.0.1 · 实景表面与回转稳定性
+
+- **减少大面积立面扭曲**　把视觉惯性地标和已确认的立面用于校正实景表面。仅在同一片区域的多个地标支持时减弱不合理的起伏。附近有距离冲突时减弱或取消校正，尽量保留窗帘前的椅子、桌子和其他物体。
+- **转回来时尽量保持尺寸**　同一地图内保留最多 24 个视角的低分辨率参考数据。根据相机的位置、方向、颜色和局部深度一致性匹配，沿新视角的射线重新计算距离。切换地图或改变镜头高度后不会沿用旧参考。定位重建、照明突变和遮挡仍会影响匹配。
+- **校准前只预览相对点云**　首次获得可靠距离后再显示纹理网格。后续校准失效时保留已建表面。深度跳变处更容易留空，以减少跨物体的纹理拉伸。点左上卡片可查看「立面校正」和「视角复用」点数。
+- 仅影响新采集的实景和点云。已有快照仍可回看，不会自动重新计算几何。没有新增权限。
+
+### 单摄实景
 
 单摄默认优先超广角，新版首次进入「实景」。在空间页切换显示方式不会重开相机。单指拖动环视，双指缩放，双击回正。手势只改变观察视角，不改变手机位置、朝向或地图原点。
 
@@ -16,7 +23,7 @@
 | 点云 | 物体间空隙、远近关系、缺测区域 | 根据深度反投影，按原画面着色 |
 | 实景 | 柜门、桌面、楼梯等实际可见表面 | 对相邻采样点构建带纹理的三角面，跳过深度突变处 |
 
-**开始拍摄**　先把设置中的镜头高度调到接近实际值。让画面同时包含远近物体，缓慢向侧面移动。出现「相对深度」时只有当前帧的形状可参考。通过尺度校准后开始融合，左上数据卡可查看内点、推理时间、建图时间、温控等级及按需绘制帧率。跟踪暂停时保留已有表面。自动重建后旧原点和新原点分开处理。
+**开始拍摄**　先把设置中的镜头高度调到接近实际值。让画面同时包含远近物体，缓慢向侧面移动。出现「相对点云」时只有当前帧的形状可参考。通过尺度校准后开始融合，左上数据卡可查看内点、推理时间、建图时间、温控等级及按需绘制帧率。跟踪暂停时保留已有表面。自动重建后旧原点和新原点分开处理。
 
 **保存与回看**　在点云或实景模式下，进入「设置 → 保存当前实景」，确认后写入一份本机快照，覆盖前需再次确认。「设置 → 离线回看」关闭相机，可以拖动、缩放或切换点云。点「返回实拍」重新启动定位。保存的纹理可能包含隐私信息，可在设置里删除。没有自动保存、云同步或跨会话重定位。
 
@@ -26,7 +33,7 @@
 
 深度模型在独立 CPU 双线程解释器上运行，忙时跳帧，系统温控升高时减频或暂停。OpenGL ES 负责绘制，无 NPU 加速。模型随包提供，不需要下载。实机性能取决于镜头、移动速度和温度。
 
-**离线验证**　[复现步骤](tools/README.md)覆盖 EuRoC 视觉惯性回放、Redwood 室内 RGB-D 样本、四个相机方向、深度断边、重复观测、快照读写和损坏文件。Redwood 相邻五帧各用 96 个真实深度点作为模拟地标，未参与校准的有效采样点每帧绝对误差中位数约 4.8–6.7 厘米，90 分位数约 45–61 厘米。这是单场景算法检查，真实手机的地标、外参和时钟会带来额外误差。
+**离线验证**　[复现步骤](tools/README.md)覆盖 EuRoC 视觉惯性回放、Redwood 室内 RGB-D 样本、四个相机方向、深度断边、重复观测、快照读写和损坏文件。Redwood 相邻五帧各用 96 个真实深度点作为模拟地标，未参与校准的有效采样点每帧绝对误差中位数约 3.8–5.6 厘米，90 分位数约 45–61 厘米。这是单场景算法检查，真实手机的地标、外参和时钟会带来额外误差。
 
 ### SR 轮廓与结构
 
@@ -159,7 +166,7 @@ v0.2.0 针对首版的抖动、漏检闪烁、俯仰不自然和估距偏差进�
 建议在平地上距椅子约 2.5 米处保持镜头高度不变，先静止，再慢慢俯拍并回正。让椅脚完整入镜，观察编号、图标和前向距离。短暂遮挡时图标应变淡，较长遮挡后移除。「识别」保留原始检测结果，便于和三维视图对照。
 
 1. 在系统的「关于手机」中查看 Android 版本。安装条件是 Android 10（API 29）及以上、ARM64 和后摄。系统品牌版本号与 Android API 级别不同。无需 Google Play 服务或 ARCore。
-2. 打开 WorldSR-v1.0.0.apk，按系统提示安装。仅对可信的安装来源授权。测试包使用临时签名，后续如签名变化需卸载旧版后安装。
+2. 打开 WorldSR-v1.0.1.apk，按系统提示安装。仅对可信的安装来源授权。测试包使用临时签名，后续如签名变化需卸载旧版后安装。
 3. 竖持手机并允许相机权限。对准光线充足的椅子或站立的人，尽量让目标完整入镜。SR 画面底部的 ms 包括图像转换、推理和目标平滑。
 4. 点击「识别」核对后摄方向、类别、置信度。点击「空间」查看对应位置。目标从画面左侧移动到右侧时，图标也应向右移动。靠近目标时估算距离通常减小。
 5. 点击「设置 → 演示场景」会关闭后摄并显示固定示例。点击「设置 → 返回实拍」恢复相机。若权限被永久拒绝，在系统应用设置中允许相机，再点击「设置 → 手动重置」。
@@ -184,10 +191,11 @@ Android Studio 打开根目录，安装 JDK 17、Android SDK 35 和 Build Tools 
 ```sh
 ./gradlew :app:assembleDebug
 adb install -r app/build/outputs/apk/debug/app-debug.apk
-javac -encoding UTF-8 -d build/check app/src/main/java/org/worldsr/{Target,Tracker,Supports,Pose,Motion,Viewpoint,ImuBuffer,Navigation,Tracking,Stillness,DepthCamera,DepthScale,DepthMap,Snapshot,WireMap,Panels,SampleRoom,Structure,Boundaries,FrameStats,Latest,LensChoice,RangeFusion}.java tests/{WalkingTest,RoomTest,GeometryTest,DepthTest,FusionTest,LensChoiceTest,ProjectionTest,LatestTest}.java
+javac -encoding UTF-8 -d build/check app/src/main/java/org/worldsr/{Target,Tracker,Supports,Pose,Motion,Viewpoint,ImuBuffer,Navigation,Tracking,Stillness,DepthCamera,DepthScale,DepthPlanes,DepthReferences,DepthMap,Snapshot,WireMap,Panels,SampleRoom,Structure,Boundaries,FrameStats,Latest,LensChoice,RangeFusion}.java tests/{WalkingTest,RoomTest,GeometryTest,DepthTest,SurfaceTest,FusionTest,LensChoiceTest,ProjectionTest,LatestTest}.java
 java -ea -cp build/check org.worldsr.RoomTest
 java -ea -cp build/check org.worldsr.GeometryTest
 java -ea -cp build/check org.worldsr.DepthTest
+java -ea -cp build/check org.worldsr.SurfaceTest
 java -ea -cp build/check org.worldsr.ProjectionTest
 java -ea -cp build/check org.worldsr.WalkingTest
 java -ea -cp build/check org.worldsr.LatestTest

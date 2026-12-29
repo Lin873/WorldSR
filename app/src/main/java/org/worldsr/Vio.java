@@ -22,7 +22,7 @@ final class Vio {
     private int lastCm;
     private int measured;
     DepthCamera snapshot(Pose pose,int cm){
-        return new DepthCamera(w,h,angle,cm,track.generation,k,pose,track.current,result,measured);
+        return new DepthCamera(w,h,angle,cm,track.generation,k,pose,track.current,result,measured,room.visible);
     }
     private LineDetector detector;
     private Structure lines=Structure.NONE;

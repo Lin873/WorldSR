@@ -27,7 +27,7 @@ public class JniReplay {
         double[] result=new double[610];
         Tracking tracking=new Tracking();
         DepthMap dense=new DepthMap();
-        int attempts=0,scaled=0,peakLayers=0,peakFaces=0;
+        int attempts=0,scaled=0,peakLayers=0,peakFaces=0,planes=0,reused=0;
         Stillness frameCheck=new Stillness();
         WireMap wire=new WireMap();
         int maxEdges=0,maxFaces=0;
@@ -73,8 +73,17 @@ public class JniReplay {
                             }
                             // EuRoC images themselves are upright, not portrait phone images.
                             DepthCamera camera=new DepthCamera(752,480,0,130,tracking.generation,k,
-                                    attitude,tracking.current,result,size);
-                            DepthMap.State state=dense.update(camera,prediction,new byte[256*256*4],Collections.emptyList());
+                                    attitude,tracking.current,result,size,
+                                    restored<0&&tracking.generation>0?Collections.emptyList():room.visible);
+                            int[] rgb=new int[320*320];
+                            for(int i=0;i<rgb.length;i++){
+                                int x=(i%320)*752/320,y=(i/320)*752/320-136;
+                                if(y>=0&&y<480)rgb[i]=(pixels[y*752+x]&255)*0x010101;
+                            }
+                            byte[] texture=DepthMap.prepare(rgb,camera,FloatBuffer.allocate(256*256*3));
+                            DepthMap.State state=dense.update(camera,prediction,texture,Collections.emptyList());
+                            if(dense.planePoints>0)planes++;
+                            if(dense.alignedPoints>0)reused++;
                             attempts++;
                             if(state.scale!=null&&state.scale.hits>0){
                                 scaled++;peakFaces=Math.max(peakFaces,state.faces);
@@ -111,6 +120,8 @@ public class JniReplay {
         }finally{NativeVio.destroy(handle);}
         if(args.length>2){
             System.out.println("Depth calibrated="+scaled+"/"+attempts+" peak layers="+peakLayers+" triangles="+peakFaces);
+            System.out.println("Frames with plane correction="+planes+" reference matches="+reused);
+            assert planes>0&&reused>0;
             assert scaled>10&&peakLayers>1&&peakFaces>2000;
         }
         if(extended){

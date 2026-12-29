@@ -72,6 +72,7 @@ final class DepthWorker {
                                 state.scale.hits,state.anchors,state.scale.residual*100);
                 String details="MiDaS 256 × 256  ·  CPU 双线程\n推理 "+(end-begin)+" ms  ·  建图 "+(done-end)+
                         " ms\n取帧至建图 "+(done-capture)+" ms  ·  "+rate+"\n"+fit+"\n"+
+                        "立面校正 "+map.planePoints+" 点  ·  视角复用 "+map.alignedPoints+" 点\n"+
                         state.points+" 点  ·  "+state.faces+" 面  ·  温控等级 "+thermal;
                 listener.result(camera,state,state.status()+"  ·  "+rate,details);
             }catch(Exception|LinkageError|OutOfMemoryError e){

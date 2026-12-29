@@ -95,8 +95,10 @@ public class DepthTest {
         assert map.update(start,depth,color,empty).points==0;
         for(int i=0;i<depth.length;i++)depth[i]=i%256<128?90:40;
         DepthMap.State preview=map.update(start,depth,color,empty);
+        assert preview.renderStyle(2)==1&&preview.renderStyle(0)==0;
         assert preview.scale.hits==0&&preview.layers.size()==1;
         DepthMap.State one=map.update(shot(0,130,0),depth,color,empty);
+        assert one.renderStyle(2)==2;
         assert one.scale.hits==80&&one.layers.size()==1&&one.faces>10000;
         DepthMap.Surface surface=one.layers.get(0);
         for(int i=0;i<surface.triangles.length;i+=3){
