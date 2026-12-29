@@ -86,18 +86,27 @@ final class Stereo {
     }
     private final Mat empty=new Mat();
     static final class Result {
-        final int[] heat=new int[N*N],cloud=new int[N*N];
+        final int[] heat,cloud;
+        final float[] depth;
         int accepted;
         float median=Float.NaN;
-        Result(){Arrays.fill(heat,0xff101c30);Arrays.fill(cloud,0xff101c30);}
+        Result(boolean ranges){
+            heat=ranges?null:new int[N*N];
+            cloud=ranges?null:new int[N*N];
+            depth=ranges?new float[N*N]:null;
+            if(!ranges){Arrays.fill(heat,0xff101c30);Arrays.fill(cloud,0xff101c30);}
+        }
     }
     Result compute(Mat a,Mat b,int orientation){
+        return compute(a,b,orientation,false);
+    }
+    Result compute(Mat a,Mat b,int orientation,boolean ranges){
         Imgproc.remap(a,rect[0],maps[0],empty,Imgproc.INTER_LINEAR);
         Imgproc.remap(b,rect[1],maps[1],empty,Imgproc.INTER_LINEAR);
         left.compute(rect[0],rect[1],forward);
         right.compute(rect[1],rect[0],reverse);
         forward.get(0,0,dl);reverse.get(0,0,dr);rect[0].get(0,0,brightness);
-        Result result=new Result();
+        Result result=new Result(ranges);
         int count=0;
         double cos=Math.cos(Math.toRadians(orientation)),sin=Math.sin(Math.toRadians(orientation));
         for(int i=3*N;i<N*(N-3);i++){
@@ -114,6 +123,15 @@ final class Stereo {
             double sy=(uv[2*i+1]-height*.5)/Math.max(width,height);
             int px=(int)(N*(.5+sx*cos-sy*sin)),py=(int)(N*(.5+sy*cos+sx*sin));
             if(px<1||py<1||px>=N-1||py>=N-1)continue;
+            if(ranges){
+                // Wide lens maps several rectified rays to one pixel. Keep one
+                // observation per location; never count heatmap dilation as evidence.
+                if(dl[i]>=32){
+                    int location=py*N+px;
+                    if(result.depth[location]==0)result.depth[location]=(float)z;
+                }
+                continue;
+            }
             int value=(int)(255*Math.min(1,.52/z));
             int color=0xff000000|(value<<16)|((220-Math.abs(value-125)/2)<<8)|(255-value);
             int at=py*N+px;

@@ -33,6 +33,7 @@ final class Dual {
     private final String[] ids={"2","4"};
     private final List<OutputConfiguration> outputs=new ArrayList<>();
     private Size size;
+    private FusionSession fusion;
     Dual(Main.CameraRun run){owner=run;}
     void open(CameraManager manager) throws CameraAccessException {
         System.loadLibrary("opencv_java4");
@@ -75,6 +76,7 @@ final class Dual {
             config.setPhysicalCameraId(ids[i]);
             outputs.add(config);
         }
+        if(owner.fusing)fusion=new FusionSession(owner,converter,worker,streams,cameras,size,angles[1],distortionOff);
         if(!owner.closed){
             manager.openCamera(key,owner,owner.handler);
             owner.handler.postDelayed(this::watch,5000);
@@ -185,6 +187,10 @@ final class Dual {
     private void process(int index){
         Frame frame=slots.get(index).take();
         if(frame==null)return;
+        if(fusion!=null){
+            fusion.receive(index,frame.image,frame.received);
+            return;
+        }
         int mode=frame.mode;
         long now=frame.received/1000000;
         boolean draw;
@@ -235,9 +241,12 @@ final class Dual {
             if(old!=null)old.image.close();
         }
         if(converter!=null)converter.post(this::releaseStreams);
+        else if(owner.detector!=null)owner.detector.engine.close();
     }
     private void releaseStreams(){
         for(ImageReader r:readers)if(r!=null)r.close();
+        if(fusion!=null)fusion.close();
+        else if(owner.detector!=null)owner.detector.engine.close();
         convertThread.quitSafely();
         for(Video v:streams)if(v!=null)v.close();
         if(worker!=null)worker.post(()->{

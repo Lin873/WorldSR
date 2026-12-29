@@ -47,6 +47,19 @@ public class StereoTest {
         System.out.println("Mixed focal length 2:1, expected 1m, median="+m.median);
         assert Math.abs(m.median-1)<.08;
         mixed.close();
+        // Fusion swaps both images and calibration; the ultra-wide frame is
+        // the detection coordinate system. Peripheral boxes lack overlap.
+        Stereo reversed=new Stereo(wide,lens(0,0),320,320);
+        for(int angle:new int[]{0,90,180,270}){
+            float[] depth=reversed.compute(right,left,angle,true).depth;
+            Target center=new Target(61,.36f,.36f,.64f,.64f,1,.375f);
+            Target edge=new Target(61,.01f,.36f,.16f,.64f,1,.375f);
+            RangeFusion fusion=new RangeFusion();
+            assert fusion.apply(center,depth,0) && center.z<1.2f;
+            assert !fusion.apply(edge,depth,0);
+        }
+        reversed.close();
+        System.out.println("Ultra-wide reprojection and peripheral rejection OK");
         try{new Stereo(lens(0,0),lens(0,0),320,320);throw new AssertionError();}
         catch(IllegalArgumentException expected){}
         left.release();right.release();

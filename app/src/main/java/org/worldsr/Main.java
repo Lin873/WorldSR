@@ -48,9 +48,12 @@ public class Main extends Activity {
         demo.setTextColor(index==1?0xff18232f:0xff1469ce);
         height.setTextColor(index==2?0xff18232f:0xff1469ce);
     }
-    boolean dualMode;
+    boolean dualMode,fusionMode;
     int switchSeq;
-    void switchMode(boolean enable){
+    void switchMode(boolean enable){ switchMode(enable,false); }
+    void switchMode(boolean enable,boolean fuse){
+        fusionMode=fuse;
+        if(fuse){high=false;limited=true;}
         int seq=++switchSeq;
         dualMode=scene.dual=enable;
         scene.raw=false;
@@ -63,12 +66,12 @@ public class Main extends Activity {
         for(Button b:new Button[]{mode,demo,height})b.setTextColor(0xff1469ce);
         if(enable)mode.setTextColor(0xff18232f);
         policy.setText(enable?(limited?"切连续":"切低延迟"):"重试");
-        multi.setText(enable?"退出双摄":"多摄");
+        multi.setText(enable?"退出双摄":fuse?"退出融合":"多摄");
         CameraRun old=run;
         Runnable resume=()->{if(seq==switchSeq)start();};
         if(old!=null)old.afterClose=resume;
         stop();
-        scene.message(enable?"准备双路预览…":"恢复单摄…");
+        scene.message(enable?"准备双路预览…":fuse?"启动双目融合…":"恢复单摄…");
         scene.postDelayed(resume,old==null?1:1800);
     }
     void correct(int id){
@@ -121,26 +124,31 @@ public class Main extends Activity {
             scene.invalidate();
         });
         multi=button(controls,"多摄",v->{
-            if(dualMode){switchMode(false);return;}
-            new android.app.AlertDialog.Builder(this)
-                .setTitle("后摄标定 · 双摄实验")
-                .setMessage(CameraInfo.describe(getSystemService(CameraManager.class)))
-                .setNegativeButton("关闭",null)
-                .setNeutralButton(preferWide?"单摄用默认":"单摄用超广角",(d,i)->{
-                    preferWide=!preferWide;
-                    skipWide=false;
-                    getPreferences(MODE_PRIVATE).edit().putBoolean("wideSingle",preferWide).apply();
-                    if(scene.demo)demo.performClick();else switchMode(false);
-                })
-                .setPositiveButton("试双摄 2 + 4",(d,i)->{
+            if(dualMode||fusionMode){switchMode(false);return;}
+            String[] items={"双目融合 SR  ·  超广角识别 + 主摄测距","双摄实验  ·  预览、深度与点云",
+                    preferWide?"单摄用默认":"单摄用超广角","查看镜头标定"};
+            new android.app.AlertDialog.Builder(this).setTitle("选择相机模式")
+                .setItems(items,(d,i)->{
+                    if(i==3){
+                        new android.app.AlertDialog.Builder(this).setTitle("后摄标定")
+                            .setMessage(CameraInfo.describe(getSystemService(CameraManager.class)))
+                            .setPositiveButton("关闭",null).show();
+                        return;
+                    }
                     if(scene.demo){scene.demo=false;demo.setText("演示");}
-                    high=false;switchMode(true);
-                }).show();
+                    if(i==2){
+                        preferWide=!preferWide;
+                        skipWide=false;
+                        getPreferences(MODE_PRIVATE).edit().putBoolean("wideSingle",preferWide).apply();
+                    }
+                    high=false;
+                    switchMode(i==1,i==0);
+                }).setNegativeButton("取消",null).show();
         });
         policy=button(controls,"重试",v->{
             if(dualMode){limited=!limited;switchMode(true);return;}
             if(scene.demo){demo.performClick();return;}
-            skipWide=false;asked=false;switchMode(false);
+            skipWide=false;asked=false;switchMode(false,fusionMode);
         });
         root.addView(controls);
         setContentView(root);
@@ -181,7 +189,8 @@ public class Main extends Activity {
         Handler handler;
         volatile boolean closed;
         Runnable afterClose;
-        final Dual dual=dualMode?new Dual(this):null;
+        final boolean fusing=fusionMode;
+        final Dual dual=dualMode||fusing?new Dual(this):null;
         final boolean hd=high;
         volatile int viewMode=layer;
         final boolean bounded=limited;
@@ -189,6 +198,25 @@ public class Main extends Activity {
         void display(Bitmap a,Bitmap b,String stats,int index,long timestamp,long received){
             screen.replace(()->{
                 if(run==this && layer==index)scene.preview(a,b,stats,timestamp,received,bounded);
+            });
+            if(screen.schedule())scene.postOnAnimation(()->{
+                Runnable latest=screen.take();
+                if(latest!=null)latest.run();
+            });
+        }
+        int heightCm(){return lensCm;}
+        boolean rawView(){return scene.raw;}
+        void showFusion(List<Target> objects,Bitmap frame,boolean raw,long arrival,
+                        float tilt,float direction,int cm,String reason){
+            screen.replace(()->{
+                if(run!=this||scene.raw!=raw)return;
+                scene.lens="双目融合 · ID 4";
+                space.zoom=.56f;
+                scene.update(objects,frame,(SystemClock.elapsedRealtimeNanos()-arrival)/1000000,
+                        tilt,cm,Float.isFinite(direction));
+                int used=0;
+                for(Target t:objects)if(t.stereo)used++;
+                scene.fusionInfo=used>0?"双目修正 "+used+" 个  ·  绿色标记":"单目估距 · "+reason;
             });
             if(screen.schedule())scene.postOnAnimation(()->{
                 Runnable latest=screen.take();
@@ -239,7 +267,7 @@ public class Main extends Activity {
         long last;
         void open(){
             try{
-                if(dual!=null){dual.open(getSystemService(CameraManager.class));return;}
+                if(dual!=null&&!fusing){dual.open(getSystemService(CameraManager.class));return;}
                 detector=new Detector(Main.this);
                 Sensor sensor=sensors.getDefaultSensor(Sensor.TYPE_GRAVITY);
                 if(sensor==null)sensor=sensors.getDefaultSensor(Sensor.TYPE_ACCELEROMETER);
@@ -248,6 +276,7 @@ public class Main extends Activity {
                 if(heading==null)heading=sensors.getDefaultSensor(Sensor.TYPE_ROTATION_VECTOR);
                 if(heading!=null)sensors.registerListener(gravity,heading,SensorManager.SENSOR_DELAY_GAME);
                 CameraManager manager=getSystemService(CameraManager.class);
+                if(fusing){dual.open(manager);return;}
                 lens=SingleCamera.select(manager,tryWide);
                 if(lens==null){fail("未找到后置相机");return;}
                 angle=lens.angle;
@@ -316,7 +345,10 @@ public class Main extends Activity {
         void fail(String text){
             runOnUiThread(()->{
                 if(run!=this)return;
-                if(dual!=null && bounded && dual.configured){
+                if(fusing){
+                    switchMode(false);
+                    Toast.makeText(Main.this,text+"，恢复单摄",Toast.LENGTH_LONG).show();
+                }else if(dual!=null && bounded && dual.configured){
                     limited=false;
                     switchMode(true);
                     Toast.makeText(Main.this,text+"，切回连续采集",Toast.LENGTH_LONG).show();
@@ -336,7 +368,7 @@ public class Main extends Activity {
             if(camera!=null)camera.close();
             if(dual!=null)dual.close();
             if(reader!=null)reader.close();
-            if(detector!=null)detector.engine.close();
+            if(dual==null&&detector!=null)detector.engine.close();
             if(afterClose!=null)scene.postDelayed(afterClose,300);
             thread.quitSafely();
         }

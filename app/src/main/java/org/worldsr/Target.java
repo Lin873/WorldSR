@@ -7,6 +7,8 @@ final class Target {
     final float l,t,r,b,score;
     float x,z,bearing,elevation;
     int trackId;
+    boolean stereo;
+    float monoRange;
     float yaw,confidence; // yaw from camera forward, positive to the right
     float opacity=1;
     final float focal,nominal;
@@ -48,6 +50,7 @@ final class Target {
     }
     Target snapshot(float alpha){
         Target copy=new Target(id,l,t,r,b,score,focal);
+        copy.stereo=stereo && alpha==1;
         copy.trackId=trackId; copy.opacity=alpha;
         copy.x=x; copy.z=z;
         return copy;

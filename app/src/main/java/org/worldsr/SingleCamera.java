@@ -29,7 +29,7 @@ final class SingleCamera {
         float[] f=c.get(LENS_INFO_AVAILABLE_FOCAL_LENGTHS);
         return f!=null&&f.length>0?f[0]:Float.NaN;
     }
-    private static float focal(CameraCharacteristics c,Size size){
+    static float focal(CameraCharacteristics c,Size size){
         SizeF sensor=c.get(SENSOR_INFO_PHYSICAL_SIZE);
         if(sensor==null)return Float.NaN;
         return LensChoice.normalized(mm(c),sensor.getWidth(),sensor.getHeight(),size.getWidth(),size.getHeight());

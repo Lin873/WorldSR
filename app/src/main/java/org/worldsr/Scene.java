@@ -85,14 +85,14 @@ final class Scene extends View {
         poly(c,color,0,-31,7,-18,2,-20,2,0,-2,0,-2,-20,-7,-18);
         c.restore();
     }
-    String status="",lens="";
+    String status="",lens="",fusionInfo="";
     List<Target> targets=new ArrayList<>();
     Bitmap input;
     float height;
     final SpaceView space;
     boolean oriented;
     Scene(Context c,SpaceView view){super(c);space=view;}
-    void message(String s){lens="";since=0;frames=shown=0;lastShown=null;status=s;targets.clear();space.show(targets);input=second=null;labelsHit.clear();invalidate();}
+    void message(String s){fusionInfo="";lens="";since=0;frames=shown=0;lastShown=null;status=s;targets.clear();space.show(targets);input=second=null;labelsHit.clear();invalidate();}
     void update(List<Target> list,Bitmap image,long ms,float tilt,int cm,boolean heading){
         oriented=heading;
         targets=new ArrayList<>(list);
@@ -145,7 +145,7 @@ final class Scene extends View {
             float x=195+height*space.zoom*t.x/SpaceView.depth(h,t.z);
             float y=height*space.screenY(h,t.z)-13;
             if(x<0||x>390||y<90)continue;
-            String label=Target.names[t.id]+(demo?"":" #"+t.trackId)+String.format(Locale.US,"  ≈%.1fm",t.z);
+            String label=(t.stereo?"双 · ":"")+Target.names[t.id]+(demo?"":" #"+t.trackId)+String.format(Locale.US,"  ≈%.1fm",t.z);
             p.setTextSize(12);
             float half=p.measureText(label)/2+8;
             x=Math.max(half+4,Math.min(386-half,x));
@@ -158,11 +158,11 @@ final class Scene extends View {
                 if(!overlap)break;
                 box.offset(0,-24);
             }
-            if(overlap||box.top<75)continue;
+            if(overlap||box.top<(fusionInfo.isEmpty()?75:110))continue;
             labelsHit.put(box,t);
             occupied.add(box);
             p.setColor(0xeaffffff);c.drawRoundRect(box,11,11,p);
-            text(c,label,x,box.centerY()+4,12,t.opacity<1?muted:ink,true);
+            text(c,label,x,box.centerY()+4,12,t.opacity<1?muted:t.stereo?0xff00735d:ink,true);
         }
     }
     @Override protected void onDraw(Canvas c){
@@ -185,8 +185,12 @@ final class Scene extends View {
                 float x=Math.max(0,a.l*390),y=top+a.t*390;
                 p.setColor(blue);p.setStyle(Paint.Style.STROKE);p.setStrokeWidth(2);
                 c.drawRect(x,y,a.r*390,top+a.b*390,p);p.setStyle(Paint.Style.FILL);
-                String label=Target.names[a.id]+" "+Math.round(a.score*100)+"%";
-                x=Math.min(x,286);p.setTextSize(13);
+                String label=(a.stereo?"双 · ":"")+Target.names[a.id]+" "+Math.round(a.score*100)+"%";
+                if(a.stereo){
+                    label=Target.names[a.id]+String.format(Locale.US,"  %.2f → %.2f m",a.monoRange,a.z);
+                    p.setColor(0xff00735d);
+                }
+                p.setTextSize(13);x=Math.min(x,378-p.measureText(label));
                 c.drawRect(x,y,x+p.measureText(label)+12,y+21,p);
                 text(c,label,x+6,y+15,13,Color.WHITE,false);
             }
@@ -200,7 +204,12 @@ final class Scene extends View {
         for(Target t:targets)if(t.opacity==1)live++;
         text(c,live+" 个目标",303,41,14,ink,false);
         if(targets.isEmpty() && status.endsWith("ms"))text(c,"请将后摄对准人、椅子或沙发",195,126,15,muted,true);
+        if(!fusionInfo.isEmpty()){
+            p.setColor(0xf0ffffff);
+            c.drawRoundRect(20,79,284,105,13,13,p);
+            text(c,fusionInfo,152,97,13,0xff00735d,true);
+        }
         text(c,status,195,height-43,14,ink,true);
-        text(c,arrows&&!raw?"点标签转 45°  ·  蓝色为运动估计，灰色为参考":demo?"示例布局 · 相机已关闭":raw?"本地识别  /  置信度 ≥ 42%":"淡色为历史位置  /  原地转动效果最佳",195,height-19,12,muted,true);
+        text(c,raw&&!fusionInfo.isEmpty()?"绿色框  ·  单目 → 融合后的前向距离":arrows&&!raw?"点标签转 45°  ·  蓝色为运动估计，灰色为参考":demo?"示例布局 · 相机已关闭":raw?"本地识别  /  置信度 ≥ 42%":"淡色为历史位置  /  原地转动效果最佳",195,height-19,12,muted,true);
     }
 }

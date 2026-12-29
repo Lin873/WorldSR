@@ -54,6 +54,9 @@ final class Detector {
     }
     List<Target> detect(Image image,int angle,float focal){
         convert(image,angle,rgb,pixels);
+        return infer(focal);
+    }
+    List<Target> infer(float focal){
         rgb.rewind();
         engine.runForMultipleInputsOutputs(new Object[]{rgb},outputs);
         ArrayList<Target> results=new ArrayList<>();

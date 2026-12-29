@@ -8,7 +8,7 @@ final class Tracker {
     private final List<Track> tracks=new ArrayList<>();
     private int next=1;
     private boolean oriented;
-    void rotate(int number){
+    synchronized void rotate(int number){
         for(Track q:tracks)if(q.last.trackId==number){
             q.facing=wrap(q.facing+Math.PI/4);
             q.confidence=0;
@@ -95,7 +95,7 @@ final class Tracker {
         if(!q.confirmed)return 300;
         return oriented && furniture(q.last.id) && q.hits>=3 && q.turnedAway?6000:HOLD;
     }
-    List<Target> update(List<Target> detections,long now,float rotation){
+    synchronized List<Target> update(List<Target> detections,long now,float rotation){
         if(oriented!=Float.isFinite(rotation)){
             tracks.clear();
             oriented=Float.isFinite(rotation);
