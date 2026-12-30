@@ -76,6 +76,11 @@ final class DepthWorker {
                         "立面校正 "+map.planePoints+" 点  ·  视角复用 "+map.alignedPoints+" 点\n"+
                         state.points+" 点  ·  "+state.faces+" 面  ·  温控等级 "+thermal;
                 if(state.scale!=null&&state.scale.hits>0){
+                    int filled=0,rejected=0;
+                    for(DepthMap.Surface patch:state.patches){
+                        filled+=patch.splats.length/SurfaceRepair.STRIDE;rejected+=patch.removed;
+                    }
+                    details+="\n补缝面元 "+filled+"  ·  隐藏孤立三角形 "+rejected;
                     SurfelMap pool=map.surfels;
                     details+="\n稳定表面点 "+pool.stable+"  ·  匹配 "+pool.matched+
                             "  ·  新增 "+pool.added+"\n深度冲突 "+pool.conflicts+"  ·  确认变化 "+pool.confirmed;

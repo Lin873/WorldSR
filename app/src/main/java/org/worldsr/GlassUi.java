@@ -16,7 +16,10 @@ final class GlassUi {
     private final Scene scene;
     private final LinearLayout[] tabs=new LinearLayout[4];
     private final View highlight;
-    private final GlassPanel styles,gaugePanel;
+    private final GlassPanel styles,gaugePanel,modelButton;
+    private final LinearLayout modeRow,modelFace;
+    private final TextView modelLabel;
+    private final Glyph modelIcon;
     private final LoadGauge gauge;
     private final LoadMonitor monitor;
     private final int[] history=new int[60];
@@ -68,10 +71,14 @@ final class GlassUi {
         monitor=new LoadMonitor(m,this::readings);
         readings(LoadStats.WAITING);
         monitor();
+        scene.srOverlay=preferences.getBoolean("photoOverlay",false);
+        modeRow=layout(false);
+        modeRow.setGravity(Gravity.CENTER);
+        FrameLayout.LayoutParams layout=new FrameLayout.LayoutParams(MATCH_PARENT,dp(48),Gravity.TOP);
+        layout.setMargins(dp(14),dp(160),dp(14),0);
+        stack.addView(modeRow,layout);
         styles=new GlassPanel(m,dp(24),true);
-        FrameLayout.LayoutParams layout=new FrameLayout.LayoutParams(dp(249),dp(48),Gravity.TOP|Gravity.CENTER_HORIZONTAL);
-        layout.topMargin=dp(160);
-        stack.addView(styles,layout);
+        modeRow.addView(styles,dp(249),MATCH_PARENT);
         LinearLayout options=layout(false);
         options.setPadding(dp(4),dp(4),dp(4),dp(4));
         String[] labels={"SR","点云","实景"};
@@ -88,6 +95,33 @@ final class GlassUi {
             });
         }
         styles.addView(options,MATCH_PARENT,MATCH_PARENT);
+        // Separate toggle, never a fourth mutually exclusive view mode.
+        modelButton=new GlassPanel(m,dp(24),true,500);
+        LinearLayout.LayoutParams overlay=new LinearLayout.LayoutParams(dp(96),MATCH_PARENT);
+        overlay.leftMargin=dp(8);
+        modeRow.addView(modelButton,overlay);
+        modelFace=layout(false);
+        modelFace.setGravity(Gravity.CENTER);
+        modelIcon=new Glyph();modelIcon.symbol=7;
+        modelFace.addView(modelIcon,dp(19),dp(19));
+        modelLabel=text("SR 模型",12,INK,true);
+        modelLabel.setPadding(dp(4),0,0,0);modelLabel.setMaxLines(1);
+        modelLabel.setAutoSizeTextTypeUniformWithConfiguration(9,12,1,android.util.TypedValue.COMPLEX_UNIT_SP);
+        modelFace.addView(modelLabel,WRAP_CONTENT,WRAP_CONTENT);
+        FrameLayout.LayoutParams face=new FrameLayout.LayoutParams(MATCH_PARENT,MATCH_PARENT);
+        face.setMargins(dp(4),dp(4),dp(4),dp(4));modelButton.addView(modelFace,face);
+        modelButton.setAccessibilityDelegate(new View.AccessibilityDelegate(){
+            @Override public void onInitializeAccessibilityNodeInfo(View v,android.view.accessibility.AccessibilityNodeInfo info){
+                super.onInitializeAccessibilityNodeInfo(v,info);
+                info.setClassName(Switch.class.getName());
+                info.setCheckable(true);info.setChecked(scene.srOverlay);
+            }
+        });
+        action(modelButton,()->{
+            scene.overlay(!scene.srOverlay);
+            preferences.edit().putBoolean("photoOverlay",scene.srOverlay).apply();
+            updateOverlay();
+        });
         GlassPanel dock=new GlassPanel(m,dp(37),true);
         FrameLayout.LayoutParams pos=new FrameLayout.LayoutParams(MATCH_PARENT,dp(74),Gravity.BOTTOM);
         pos.setMargins(dp(16),0,dp(16),dp(12));
@@ -126,7 +160,9 @@ final class GlassUi {
         meter.height=Math.max(dp(48),Math.round(56*unit));
         meter.rightMargin=Math.round(16*unit);
         meter.topMargin=Math.max(0,Math.round(68*unit)-meter.height);
-        ((FrameLayout.LayoutParams)styles.getLayoutParams()).topMargin=Math.round(width*.4f);
+        ((FrameLayout.LayoutParams)modeRow.getLayoutParams()).topMargin=Math.round(width*.4f);
+        int reserve=modelButton.getVisibility()==View.VISIBLE?dp(104):0;
+        styles.getLayoutParams().width=Math.max(1,Math.min(dp(249),width-dp(28)-reserve));
     }
     void monitor(){
         gaugePanel.setVisibility(scene.showLoad?View.VISIBLE:View.GONE);
@@ -213,8 +249,19 @@ final class GlassUi {
         }else if(i<2)m.showView(i==1);
         else if(i==2)camera();else settings();
     }
+    private void updateOverlay(){
+        boolean on=scene.srOverlay;
+        modelButton.setSelected(on);
+        modelButton.setContentDescription("实景叠加 SR 模型");
+        modelFace.setBackground(on?pill(0xe2d3eaff,20):null);
+        modelIcon.symbol=on?7:8;
+        modelIcon.color=on?BLUE:SECONDARY;modelIcon.invalidate();
+        modelLabel.setTextColor(modelIcon.color);
+    }
     void refresh(){
-        styles.setVisibility(m.dualMode||m.fusionMode||scene.raw||scene.demo&&!scene.reviewing()?View.GONE:View.VISIBLE);
+        modelButton.setVisibility(scene.photoMode()?View.VISIBLE:View.GONE);
+        updateOverlay();
+        modeRow.setVisibility(m.dualMode||m.fusionMode||scene.raw||scene.demo&&!scene.reviewing()?View.GONE:View.VISIBLE);
         modes[0].setText(scene.reviewing()?"返回实拍":"SR");
         for(int i=0;i<3;i++){
             boolean selected=i==scene.style;
@@ -274,6 +321,12 @@ final class GlassUi {
                         path.moveTo(3,7+5*i);path.lineTo(13,12+5*i);path.lineTo(23,7+5*i);
                     }
                     path.moveTo(3,7);path.lineTo(13,2);path.lineTo(23,7);break;
+                case 7:case 8:
+                    path.moveTo(2,13);path.cubicTo(8,3,18,3,24,13);
+                    path.cubicTo(18,23,8,23,2,13);
+                    c.drawCircle(13,13,3.1f,pen);
+                    if(symbol==8){path.moveTo(4,3);path.lineTo(22,23);}
+                    break;
                 case 6:
                     for(int i=-1;i<=1;i++)for(int j=-1;j<=1;j++)
                         c.drawCircle(13+i*8,13+j*8,i==0&&j==0?2:1,pen);

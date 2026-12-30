@@ -1,10 +1,24 @@
-# WorldSR 1.1.1
+# WorldSR 1.1.2
 
 面向 Android 手机的第三人称场景感知实验。Apache-2.0 开源。蓝色人物代表持机者，网格上显示物体与行走轨迹。仅申请相机权限，全程本地推理，默认只在内存建图。主动保存后会在应用私有目录保留一份带纹理的实景。
 
-**[下载 WorldSR-v1.1.1.apk](https://raw.githubusercontent.com/Lin873/WorldSR/downloads/WorldSR-v1.1.1.apk)** · [SHA-256](https://raw.githubusercontent.com/Lin873/WorldSR/downloads/WorldSR-v1.1.1.apk.sha256)
+**[下载 WorldSR-v1.1.2.apk](https://raw.githubusercontent.com/Lin873/WorldSR/downloads/WorldSR-v1.1.2.apk)** · [SHA-256](https://raw.githubusercontent.com/Lin873/WorldSR/downloads/WorldSR-v1.1.2.apk.sha256)
 
-与 v1.1.0 同测试签名，可覆盖安装。Android 10 以上 ARM64。无需 ARCore，仅申请相机权限。
+与 v1.1.1 同测试签名，可覆盖安装。Android 10 以上 ARM64。无需 ARCore，仅申请相机权限。
+
+### v1.1.2 · 实景里的 SR 模型开关
+
+进入「空间 → 实景」，在视图切换栏右侧点 **SR 模型**。默认关闭，斜线眼睛表示隐藏，蓝色眼睛表示叠加。离线回看也能用，应用会记住选择。切换只影响显示，当前地图、定位、识别、环视角度和缩放都保留。切到「SR」或「点云」仍按各自方式显示。
+
+<img src="docs/overlay-112.png" width="38%" alt="实景视图，右侧的 SR 模型开关显示斜线眼睛"/>
+
+上图为 Android 14 离线界面预览，仪表和定位读数为模拟数据。隐藏模型后，实景中不再绘制蓝色人物、类别模型、场景标签、轨迹和地面网格。顶部的定位、负载和雷达仍可用。
+
+**表面修复**　减少未被多帧确认的小碎片，在有相邻采样支持的表面补缝。隐藏模型时，还会检查小孔两端的距离再补色。大面积缺测、遮挡和反光仍可能留下空白。补出来的像素只用于显示，不会写回地图。点定位卡片可查看补缝面元和隐藏的三角形数量。
+
+已知连续平面的合成测试中，未覆盖面积减少 98.0%。在 EuRoC 多帧回放的 36 个观察视角中，小孔面积减少 48.0%，孤立小块减少 96.2%。[查看渲染对照、测试方法和性能开销](tools/README.md#quality-112)。
+
+**快照兼容性**　能读取旧快照。新快照记录了多帧确认状态，v1.1.1 及更早版本无法读取。应用不会自动改写旧文件。
 
 ### v1.1.1 · 负载仪表
 
@@ -192,7 +206,7 @@ v0.2.0 针对首版的抖动、漏检闪烁、俯仰不自然和估距偏差进�
 建议在平地上距椅子约 2.5 米处保持镜头高度不变，先静止，再慢慢俯拍并回正。让椅脚完整入镜，观察编号、图标和前向距离。短暂遮挡时图标应变淡，较长遮挡后移除。「识别」保留原始检测结果，便于和三维视图对照。
 
 1. 在系统的「关于手机」中查看 Android 版本。安装条件是 Android 10（API 29）及以上、ARM64 和后摄。系统品牌版本号与 Android API 级别不同。无需 Google Play 服务或 ARCore。
-2. 打开 WorldSR-v1.1.1.apk，按系统提示安装。仅对可信的安装来源授权。测试包使用临时签名，后续如签名变化需卸载旧版后安装。
+2. 打开 WorldSR-v1.1.2.apk，按系统提示安装。仅对可信的安装来源授权。测试包使用临时签名，后续如签名变化需卸载旧版后安装。
 3. 竖持手机并允许相机权限。对准光线充足的椅子或站立的人，尽量让目标完整入镜。SR 画面底部的 ms 包括图像转换、推理和目标平滑。
 4. 点击「识别」核对后摄方向、类别、置信度。点击「空间」查看对应位置。目标从画面左侧移动到右侧时，图标也应向右移动。靠近目标时估算距离通常减小。
 5. 点击「设置 → 演示场景」会关闭后摄并显示固定示例。点击「设置 → 返回实拍」恢复相机。若权限被永久拒绝，在系统应用设置中允许相机，再点击「设置 → 手动重置」。
@@ -217,12 +231,13 @@ Android Studio 打开根目录，安装 JDK 17、Android SDK 35 和 Build Tools 
 ```sh
 ./gradlew :app:assembleDebug
 adb install -r app/build/outputs/apk/debug/app-debug.apk
-javac -encoding UTF-8 -d build/check app/src/main/java/org/worldsr/{Target,Tracker,Supports,Pose,Motion,Viewpoint,ImuBuffer,Navigation,Tracking,Stillness,DepthCamera,DepthScale,DepthPlanes,DepthReferences,SurfelMap,DepthMap,Snapshot,WireMap,Panels,SampleRoom,Structure,Boundaries,FrameStats,LoadStats,Latest,LensChoice,RangeFusion}.java tests/{WalkingTest,RoomTest,GeometryTest,DepthTest,SurfaceTest,SurfelTest,LoadStatsTest,FusionTest,LensChoiceTest,ProjectionTest,LatestTest}.java
+javac -encoding UTF-8 -d build/check app/src/main/java/org/worldsr/{Target,Tracker,Supports,Pose,Motion,Viewpoint,ImuBuffer,Navigation,Tracking,Stillness,DepthCamera,DepthScale,DepthPlanes,DepthReferences,SurfelMap,SurfaceRepair,DepthMap,Snapshot,WireMap,Panels,SampleRoom,Structure,Boundaries,FrameStats,LoadStats,Latest,LensChoice,RangeFusion}.java tests/{WalkingTest,RoomTest,GeometryTest,DepthTest,SurfaceTest,SurfelTest,SurfaceQualityTest,LoadStatsTest,FusionTest,LensChoiceTest,ProjectionTest,LatestTest}.java
 java -ea -cp build/check org.worldsr.RoomTest
 java -ea -cp build/check org.worldsr.GeometryTest
 java -ea -cp build/check org.worldsr.DepthTest
 java -ea -cp build/check org.worldsr.SurfaceTest
 java -ea -cp build/check org.worldsr.SurfelTest
+java -ea -cp build/check org.worldsr.SurfaceQualityTest
 java -ea -cp build/check org.worldsr.LoadStatsTest
 java -ea -cp build/check org.worldsr.ProjectionTest
 java -ea -cp build/check org.worldsr.WalkingTest

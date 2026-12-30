@@ -74,6 +74,9 @@ public class DepthTest {
         assert loaded.map.patches.size()==state.patches.size()&&loaded.zoom==.56f;
         for(int i=0;i<state.patches.size();i++){
             DepthMap.Surface a=state.patches.get(i),b=loaded.map.patches.get(i);
+            assert a.confirmed.equals(b.confirmed);
+            assert Arrays.equals(a.splats,b.splats);
+            assert Arrays.equals(a.triangles,b.triangles);
             for(short j:a.points){
                 for(int k=0;k<5;k++)assert a.vertices[j*5+k]==b.vertices[j*5+k];
                 int x=(int)(a.vertices[5*j+3]*256),y=(int)(a.vertices[5*j+4]*256);

@@ -49,8 +49,17 @@ final class Scene extends View {
         if(demo||motion!=null)render(true);
         else {redrawSpace();invalidate();}
     }
+    boolean srOverlay;
+    boolean photoMode(){
+        return style==2&&!dual&&!raw&&(!demo||reviewing())&&!((Main)getContext()).fusionMode;
+    }
+    void overlay(boolean enabled){
+        srOverlay=enabled;
+        labelsHit.clear();
+        redrawSpace();invalidate();
+    }
     private void redrawSpace(){
-        space.show(targets,path,view,walls,showMesh?mesh:WireMap.Mesh.EMPTY,map,map.renderStyle(style));
+        space.show(targets,path,view,walls,showMesh?mesh:WireMap.Mesh.EMPTY,map,map.renderStyle(style),photoMode()&&!srOverlay);
     }
     Bitmap second,lastShown;
     int layer,frames,shown;
@@ -372,7 +381,7 @@ final class Scene extends View {
         if(raw)c.drawColor(0xfff6f8fa);
         boolean dense=reviewing()||!raw&&style!=0&&!demo&&fusionInfo.isEmpty()&&!navigation.isEmpty();
         if(!raw){
-            if(!dense||map.points==0||space.unavailable)labels(c);else labelsHit.clear();
+            if(space.unavailable||((!photoMode()||srOverlay)&&(!dense||map.points==0)))labels(c);else labelsHit.clear();
             if(!showLoad&&dense&&map.points>0)panel(c,13,12,246,72,18);
             if(oriented && !demo)radar(c);
             if(!demo&&!navigation.isEmpty()){

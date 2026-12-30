@@ -7,7 +7,7 @@ import java.util.zip.*;
 /** Private, manual capture for viewing only. Deliberately excludes sensor
  * records and solver state. No map loaded from a file can resume tracking. */
 final class Snapshot {
-    private static final int MAGIC=0x57535201;
+    private static final int LEGACY=0x57535201,MAGIC=0x57535202;
     final DepthMap.State map;
     final Pose actor;
     final float zoom;
@@ -26,7 +26,7 @@ final class Snapshot {
             out.writeInt(layer.points.length);
             byte[] texture=new byte[layer.rgba.length];
             for(short i:layer.points){
-                out.writeShort(i);out.writeFloat(layer.depth[i]);
+                out.writeShort(i|(layer.confirmed.get(i)?0x8000:0));out.writeFloat(layer.depth[i]);
                 for(int k=0;k<5;k++)out.writeFloat(layer.vertices[i*5+k]);
                 // Only persist texture neighbourhoods used by retained geometry.
                 int x=(int)(layer.vertices[i*5+3]*256),y=(int)(layer.vertices[i*5+4]*256);
@@ -52,7 +52,8 @@ final class Snapshot {
     }
     static Snapshot read(InputStream source)throws IOException{
         try(DataInputStream in=new DataInputStream(new BufferedInputStream(new GZIPInputStream(source)))){
-            if(in.readInt()!=MAGIC)throw new IOException("Unsupported scene");
+            int version=in.readInt();
+            if(version!=LEGACY&&version!=MAGIC)throw new IOException("Unsupported scene");
             float zoom=scalar(in,.3f,1.5f);
             Pose actor=new Pose(scalar(in,-10000,10000),scalar(in,-10000,10000),
                     scalar(in,-4,4),scalar(in,-2,2),0,true);
@@ -63,14 +64,17 @@ final class Snapshot {
                 float[] z=new float[w*h],vertices=new float[w*h*5];
                 byte[] texture=new byte[256*256*4];
                 boolean[] mask=new boolean[w*h];
+                BitSet stable=new BitSet(w*h);
                 for(int j=0;j<n;j++){
                     int i=in.readUnsignedShort();
+                    // At most 113*113 samples. Version 2 stores confirmation in bit 15.
+                    if(version==MAGIC&&(i&0x8000)!=0){i&=0x7fff;stable.set(i);}
                     if(i>=z.length||mask[i])throw new IOException("Invalid vertex");
                     mask[i]=true;z[i]=scalar(in,.1f,12);
                     for(int k=0;k<5;k++)vertices[i*5+k]=k<3?scalar(in,-11000,11000):scalar(in,0,1);
                 }
                 in.readFully(texture);
-                surfaces.add(new DepthMap.Surface(null,z,texture,vertices,mask,w,h));
+                surfaces.add(new DepthMap.Surface(null,z,texture,vertices,mask,w,h,stable));
             }
             if(in.read()!=-1)throw new IOException("Trailing data");
             return new Snapshot(new DepthMap.State(surfaces,null,0),actor,zoom);

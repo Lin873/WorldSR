@@ -26,12 +26,13 @@ cmake --build "$D/linux" --target replay worldvio -j 2
 python3 tests/evaluate.py "$MAV" "$D/trajectory.csv"
 J=app/src/main/java/org/worldsr
 unzip -p "$D/opencv.aar" classes.jar > "$D/cv.jar"
-javac -encoding UTF-8 -cp "$D/cv.jar" -d "$D/classes" "$J"/{Target,Tracker,Supports,Pose,Motion,Viewpoint,ImuBuffer,Navigation,Tracking,Stillness,DepthCamera,DepthScale,DepthPlanes,DepthReferences,SurfelMap,DepthMap,Snapshot,WireMap,Panels,SampleRoom,Structure,LineDetector,Boundaries,NativeVio}.java tests/{RoomTest,GeometryTest,DepthTest,SurfaceTest,SurfelTest,LineTest,JniReplay}.java
+javac -encoding UTF-8 -cp "$D/cv.jar" -d "$D/classes" "$J"/{Target,Tracker,Supports,Pose,Motion,Viewpoint,ImuBuffer,Navigation,Tracking,Stillness,DepthCamera,DepthScale,DepthPlanes,DepthReferences,SurfelMap,SurfaceRepair,DepthMap,Snapshot,WireMap,Panels,SampleRoom,Structure,LineDetector,Boundaries,NativeVio}.java tests/{RoomTest,GeometryTest,DepthTest,SurfaceTest,SurfelTest,SurfaceQualityTest,LineTest,JniReplay}.java
 java -ea -cp "$D/classes" org.worldsr.RoomTest
 java -ea -cp "$D/classes" org.worldsr.GeometryTest
 java -ea -cp "$D/classes" org.worldsr.DepthTest
 java -ea -cp "$D/classes" org.worldsr.SurfaceTest
 java -ea -cp "$D/classes" org.worldsr.SurfelTest
+java -ea -cp "$D/classes" org.worldsr.SurfaceQualityTest
 java -ea -cp "$D/classes:$D/cv.jar" org.worldsr.LineTest "$D/libopencv_java490.so"
 LD_LIBRARY_PATH="$D:$D/linux" java -ea -Djava.library.path="$D/linux" -cp "$D/classes:$D/cv.jar" org.worldsr.JniReplay "$MAV" "$D/libopencv_java490.so"
 ```
@@ -53,17 +54,45 @@ java -ea -cp "$D/classes" org.worldsr.RgbdTest "$REDWOOD" "$D/redwood-prediction
 
 EuRoC 的 cam0 图像本身是正向的，回放每五帧推理一次，使用同一时刻的位姿和三维地标。v1.1.0 在 820 帧中取 164 帧推理，排除遮挡和定位无效的帧后，131 帧进入校准，128 帧通过一致性检查。插入的 20 帧黑屏中没有有效定位，第 471 帧恢复。检查每个保留的表面都来自当前地图。本轮回放中 105 帧使用了立面校正，112 帧复用了视角参考。通过率只反映内部一致性。
 
-Redwood 的五帧来自同一场景。每帧随机选择 96 个有效真值点模拟稀疏地标，其余有效网格点按原始深度图计算误差。每帧单独建图，不传递历史深度。这五帧用于比较和选择局部校正方案，样本之间高度相关，结果不代表新场景或手机精度。
+下表为 v1.1.2 的结果。Redwood 的五帧来自同一场景。每帧随机选择 96 个有效真值点模拟稀疏地标，其余有效网格点按原始深度图计算误差。每帧单独建图，不传递历史深度。这五帧用于比较和选择局部校正方案，样本之间高度相关，结果不代表新场景或手机精度。
 
 | 帧 | 留出点数 | 拟合内点 | 绝对误差中位数（米） | 绝对误差 P90（米） | 平均绝对相对误差 |
 | --- | --- | --- | --- | --- | --- |
-| 0 | 8360 | 77 | 0.038 | 0.611 | 0.087 |
+| 0 | 8360 | 77 | 0.038 | 0.610 | 0.087 |
 | 1 | 8391 | 76 | 0.055 | 0.504 | 0.082 |
-| 2 | 8408 | 79 | 0.044 | 0.567 | 0.081 |
+| 2 | 8408 | 79 | 0.044 | 0.566 | 0.082 |
 | 3 | 8423 | 73 | 0.056 | 0.450 | 0.079 |
 | 4 | 8433 | 78 | 0.043 | 0.451 | 0.073 |
 
 <a id="surfel-110"></a>
+<a id="quality-112"></a>
+
+### v1.1.2 实景补缝与碎片回归
+
+下图是同一个模拟平面在随机丢掉 10% 采样后的 OpenGL ES 渲染。左图为 v1.1.1，右图为 v1.1.2。蓝色表示表面，白色表示背景。此对照只用三维表面修复，未启用后续屏幕补色。
+
+<p>
+<img src="../docs/gaps-before-112.png" width="48%" alt="v1.1.1 平面缺口"/>
+<img src="../docs/gaps-after-112.png" width="48%" alt="v1.1.2 同样输入下修复的平面"/>
+</p>
+
+**有真值的合成测试**　用上文的 Java 命令运行 `SurfaceQualityTest`。在 96 × 72 网格上，按 3%、6%、10%、15% 四档随机丢点，每档使用种子 347 至 351。每格取 8 × 8 个子采样，外圈排除四格。相同种子在 v1.1.1 的未覆盖数为 1,188,672，v1.1.2 为 24,224，共 7,015,680 次采样，下降 97.96%。在独立测试中注入 48 块未确认的 2 × 2 或 3 × 3 前景碎片，绘出的数量从 48 降至 0。回归阈值分别为至少减少 70% 和 80%。另验证多帧确认的细节、斜面、大孔洞及 10 和 35 厘米的深度台阶。合成显示器测试中 63 条射线都只命中一层，0.62 米前景和 1 米背景可共存。
+
+**实际着色器**　在 Linux 安装 Mesa EGL、libGL 和 NumPy 后，从根目录执行 `python tests/photo_gl.py`。程序用离屏 OpenGL ES 编译应用着色器，检查横纵两个方向的 12 像素缺口、13 像素缺口、单边轮廓、前后冲突、过远深度和原始 RGB。纯实景模式先将带纹理的表面绘制到最大 840 × 1680 的缓冲区，再逐行、逐列找缺口两端最近的有效像素。每个方向至多补 12 个内部像素，两端的观察深度需接近。大视角下不同物体可能投影到相似深度，这一步不能证明它们属于同一物体。启用 SR 叠加或驱动不支持离屏处理时，保留三维表面修复，跳过屏幕补色。
+
+**真实序列离线检查**　两版本使用相同的相机位姿、深度预测和图像。EuRoC 回放中按每 50 帧取样，取 12 个有标定的多帧地图。另单独检查上述 5 帧 Redwood。每个样本相对原朝向旋转 0、−0.40、+0.43 弧度，用 Mesa 在 780 × 1680 分辨率下画出无 SR 叠加的覆盖图。对透明背景做四连通分析，排除触碰屏幕边缘的区域。小孔指面积不超过 64 像素的封闭背景，碎片指面积不超过 64 像素的八连通前景。下表汇总各视角的计数，包含真实空隙和遮挡，不代表连续表面的真值误差。样本也用于开发调参。
+
+| 回放 | 指标 | v1.1.1 | v1.1.2 | 降幅 |
+| --- | --- | ---: | ---: | ---: |
+| EuRoC，36 视角 | 小孔像素 | 67,258 | 34,964 | 48.0% |
+| | 全部封闭空隙像素 | 1,651,522 | 1,044,578 | 36.8% |
+| | 孤立小块数量 | 1,649 | 63 | 96.2% |
+| Redwood，15 视角 | 小孔像素 | 847 | 459 | 45.8% |
+| | 全部封闭空隙像素 | 95,373 | 60,544 | 36.5% |
+| | 孤立小块数量 | 26 | 3 | 88.5% |
+
+真实回放的小孔降幅仍低于 70%。在 Linux 同次回放中，单次建图平均用时从 36.5 ms 增至 47.7 ms，不含模型推理和绘制。820 帧中定位接受 666 帧，插入的 20 帧黑屏无误接受，第 471 帧恢复。128/131 帧通过尺度校准。离屏路径临时颜色与深度缓冲区最多约 13.5 MiB。以上数据无法推断 vivo X100 的跟踪帧率、温升或耗电量。
+
 ### v1.1.0 表面融合回归
 
 - `SurfelTest` 固定相机位置，朝向依次为 −4°、0°、+4°。保持屏幕图像不变，背景地标提供尺度，屏幕局部估距依次为 1.00、0.84、0.68 米。用世界坐标中的直线求交渲染使用的三角形。在屏幕中央附近，v1.0.1 第三帧同时命中 0.68、0.84 和 1.00 米，v1.1.0 只命中 1.00 米。反向输入时，第三帧只命中 0.68 米。两种次序下，屏幕内部的 9 × 7 条采样线均只命中一层。这项测试不验证绝对距离。

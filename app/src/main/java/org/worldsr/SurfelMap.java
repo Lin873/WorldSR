@@ -260,6 +260,7 @@ final class SurfelMap {
         if(!chart.dirty)return chart.draw;
         int n=chart.ids.length;
         boolean[] keep=new boolean[n];
+        BitSet stable=new BitSet(n);
         // If IDs only left this chart, its remaining geometry didn't move.
         // Share the frozen vertex buffer and replace only the visible indices.
         float[] vertices=chart.draw==null?new float[n*5]:chart.draw.vertices;
@@ -270,13 +271,14 @@ final class SurfelMap {
             int id=chart.ids[i];
             if(id==0)continue;
             keep[i]=true;
+            if(seen[id]>=2)stable.set(i);
             if(chart.draw!=null)continue;
             d[i]=(float)((x[id]-eye.x)*f.x+(y[id]-eye.y)*f.y+(z[id]-eye.z)*f.z);
             vertices[i*5]=x[id];vertices[i*5+1]=Math.abs(y[id])<.07f?.008f:y[id];
             vertices[i*5+2]=z[id];
             vertices[i*5+3]=(i%w+.5f)/w;vertices[i*5+4]=(i/w+.5f)/h;
         }
-        chart.draw=new DepthMap.Surface(chart.view,d,chart.rgba,vertices,keep);
+        chart.draw=new DepthMap.Surface(chart.view,d,chart.rgba,vertices,keep,w,h,stable);
         chart.dirty=false;
         return chart.draw;
     }

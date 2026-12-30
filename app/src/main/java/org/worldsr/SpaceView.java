@@ -21,13 +21,14 @@ final class SpaceView extends GLSurfaceView implements GLSurfaceView.Renderer {
         final WireMap.Mesh mesh;
         final DepthMap.State map;
         final int style;
-        Frame(List<Target> objects,List<Pose> path,Viewpoint view,List<Boundaries.Wall> walls,WireMap.Mesh mesh,DepthMap.State map,int style){
+        final boolean clean;
+        Frame(List<Target> objects,List<Pose> path,Viewpoint view,List<Boundaries.Wall> walls,WireMap.Mesh mesh,DepthMap.State map,int style,boolean clean){
             this.walls=walls;this.mesh=mesh;this.style=style;this.map=map;
-            this.objects=objects;this.path=path;this.view=view;
+            this.objects=objects;this.path=path;this.view=view;this.clean=clean;
         }
     }
     private volatile Frame frame=new Frame(Collections.emptyList(),Collections.emptyList(),
-            new Viewpoint(Pose.HOME,Pose.HOME,F,0),Collections.emptyList(),WireMap.Mesh.EMPTY,DepthMap.State.EMPTY,0);
+            new Viewpoint(Pose.HOME,Pose.HOME,F,0),Collections.emptyList(),WireMap.Mesh.EMPTY,DepthMap.State.EMPTY,0,false);
     static float modelHeight(int id){
         switch(id){
             case 81:return 1.75f;
@@ -53,8 +54,8 @@ final class SpaceView extends GLSurfaceView implements GLSurfaceView.Renderer {
         setRenderer(this);
         setRenderMode(RENDERMODE_WHEN_DIRTY);
     }
-    void show(List<Target> list,List<Pose> path,Viewpoint camera,List<Boundaries.Wall> walls,WireMap.Mesh mesh,DepthMap.State map,int style){
-        frame=new Frame(new ArrayList<>(list),path,camera,walls,mesh,map,style);
+    void show(List<Target> list,List<Pose> path,Viewpoint camera,List<Boundaries.Wall> walls,WireMap.Mesh mesh,DepthMap.State map,int style,boolean clean){
+        frame=new Frame(new ArrayList<>(list),path,camera,walls,mesh,map,style,clean);
         requestRender();
     }
     private int compile(int type,String code){
@@ -67,12 +68,13 @@ final class SpaceView extends GLSurfaceView implements GLSurfaceView.Renderer {
         return shader;
     }
     private TwinRenderer twin;
+    private PhotoResolve photo;
     volatile boolean unavailable;
     volatile int renderRate;
     private int frames;
     private long since;
     public void onSurfaceCreated(GL10 unused,EGLConfig config){
-        twin=null;unavailable=false;since=0;frames=0;
+        twin=null;photo=new PhotoResolve();unavailable=false;since=0;frames=0;
         program=glCreateProgram();
         glAttachShader(program,compile(GL_VERTEX_SHADER,
             "attribute vec3 a; attribute vec3 rgb; varying lowp vec3 v;"+
@@ -367,11 +369,29 @@ final class SpaceView extends GLSurfaceView implements GLSurfaceView.Renderer {
         boolean show=current.style!=0&&current.map.points>0&&!unavailable;
         if(show&&twin==null)try{twin=new TwinRenderer();}
         catch(RuntimeException e){unavailable=true;show=false;android.util.Log.e("WorldSR","Texture shader",e);}
-        if(twin!=null)twin.draw(current.map,view,current.style,aspect,getHeight());
+        boolean process=current.clean&&show&&current.style==2&&current.map.faces>0;
+        int w=getWidth(),h=getHeight();
+        if(!process)photo.release();
+        int target=process?photo.begin(w,h):0;
+        if(twin!=null)twin.draw(current.map,view,current.style,aspect,target>0?target:h,target>0);
         glUseProgram(program);
         glEnableVertexAttribArray(pos);
         glEnableVertexAttribArray(tint);
         data.clear();
+        if(target>0){
+            // Draw the background into the window, then composite the cleaned
+            // texture. On unsupported drivers the mesh draws directly instead.
+            glBindFramebuffer(GL_FRAMEBUFFER,0);
+            glViewport(0,0,w,h);
+            sky();
+            glDisableVertexAttribArray(pos);
+            glDisableVertexAttribArray(tint);
+            photo.finish(w,h);
+            return;
+        }
+        // Keep camera motion, map and tracking intact. Do not let the SR
+        // grid, origin, path, avatar or detected people bleed into the photo.
+        if(current.clean&&!unavailable){sky();return;}
         floor();
         flush(GL_TRIANGLES);
         if(!show)boundaries(current.walls);

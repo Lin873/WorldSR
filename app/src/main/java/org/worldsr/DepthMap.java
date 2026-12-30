@@ -14,11 +14,17 @@ final class DepthMap {
         final float[] vertices,depth;
         final byte[] rgba;
         final short[] points,triangles;
+        final float[] splats;
+        final int removed;
+        final BitSet confirmed;
         Surface(DepthCamera view,float[] z,byte[] color,float[] xyzuv,boolean[] mask){
             this(view,z,color,xyzuv,mask,columns(view.spanU),columns(view.spanV));
         }
         Surface(DepthCamera view,float[] z,byte[] color,float[] xyzuv,boolean[] mask,int w,int h){
-            camera=view;
+            this(view,z,color,xyzuv,mask,w,h,new BitSet());
+        }
+        Surface(DepthCamera view,float[] z,byte[] color,float[] xyzuv,boolean[] mask,int w,int h,BitSet stable){
+            camera=view;confirmed=stable;
             cols=w;rows=h;
             vertices=xyzuv;depth=z;rgba=color;
             short[] pts=new short[z.length],faces=new short[z.length*6];
@@ -37,16 +43,35 @@ final class DepthMap {
                     end=face(faces,end,mask,b,i,c);
                 }
             }
-            points=Arrays.copyOf(pts,count);triangles=Arrays.copyOf(faces,end);
+            SurfaceRepair result=new SurfaceRepair(w,z,xyzuv,mask,stable,faces,end);
+            points=Arrays.copyOf(pts,count);triangles=Arrays.copyOf(faces,result.count);
+            splats=result.splats;removed=result.removed;
         }
         private int face(short[] out,int i,boolean[] keep,int a,int b,int c){
             if(!keep[a]||!keep[b]||!keep[c])return i;
             float lo=Math.min(depth[a],Math.min(depth[b],depth[c]));
             float hi=Math.max(depth[a],Math.max(depth[b],depth[c]));
             // Cut occlusion boundaries instead of stretching the foreground into the wall.
-            if(hi-lo>.024f+.045f*lo)return i;
+            float gate=.024f+.045f*lo;
+            if(hi-lo>gate&&(hi-lo>gate*1.8f||!ramp(keep,a,b,c,gate)))return i;
             out[i++]=(short)a;out[i++]=(short)b;out[i++]=(short)c;
             return i;
+        }
+        // A tilted plane can span more than the silhouette threshold on
+        // the diagonal. Require matching slopes outside both ends of its
+        // steep sides. An isolated step, even one with equal RGB, still cuts.
+        private boolean ramp(boolean[] keep,int a,int b,int c,float gate){
+            return slope(keep,a,b,gate)&&slope(keep,b,c,gate)&&slope(keep,c,a,gate);
+        }
+        private boolean slope(boolean[] keep,int a,int b,float gate){
+            int step=b-a;
+            if(Math.abs(step)!=1&&Math.abs(step)!=cols)return true;
+            float d=depth[b]-depth[a];
+            if(Math.abs(d)<.52f*gate)return true;
+            int left=a-step,right=b+step;
+            if(left<0||right<0||left>=depth.length||right>=depth.length||
+                    Math.abs(step)==1&&left/cols!=right/cols||!keep[left]||!keep[right])return false;
+            return Math.abs(depth[a]-depth[left]-d)<.40f*gate&&Math.abs(depth[right]-depth[b]-d)<.40f*gate;
         }
     }
     static final class State {
@@ -70,6 +95,8 @@ final class DepthMap {
             return scale.hits==0?"相对点云 · 等待距离校准":"表面地图 · "+points+" 点";
         }
     }
+    private final int[] colors=new int[113*113];
+    private final float[] filtered=new float[113*113];
     private final DepthReferences references=new DepthReferences();
     int planePoints,alignedPoints;
     final SurfelMap surfels=new SurfelMap();
@@ -204,6 +231,7 @@ final class DepthMap {
 
         if(metric){
             refine(view,prediction,boxes,scale,z,w,h);
+            SurfaceRepair.smooth(z,w,color,colors,filtered);
             planePoints=DepthPlanes.correct(view,z,vertices,w,h);
             alignedPoints=references.apply(view,scale,z,vertices,color,w,h);
             display=surfels.integrate(view,z,vertices,color,w,h,references.supported);
