@@ -71,9 +71,9 @@ public class DepthTest {
         byte[] content=output.toByteArray();
         Snapshot loaded=Snapshot.read(new ByteArrayInputStream(content));
         assert loaded.map.points==state.points&&loaded.map.faces==state.faces;
-        assert loaded.map.layers.size()==state.layers.size()&&loaded.zoom==.56f;
-        for(int i=0;i<state.layers.size();i++){
-            DepthMap.Surface a=state.layers.get(i),b=loaded.map.layers.get(i);
+        assert loaded.map.patches.size()==state.patches.size()&&loaded.zoom==.56f;
+        for(int i=0;i<state.patches.size();i++){
+            DepthMap.Surface a=state.patches.get(i),b=loaded.map.patches.get(i);
             for(short j:a.points){
                 for(int k=0;k<5;k++)assert a.vertices[j*5+k]==b.vertices[j*5+k];
                 int x=(int)(a.vertices[5*j+3]*256),y=(int)(a.vertices[5*j+4]*256);
@@ -96,26 +96,26 @@ public class DepthTest {
         for(int i=0;i<depth.length;i++)depth[i]=i%256<128?90:40;
         DepthMap.State preview=map.update(start,depth,color,empty);
         assert preview.renderStyle(2)==1&&preview.renderStyle(0)==0;
-        assert preview.scale.hits==0&&preview.layers.size()==1;
+        assert preview.scale.hits==0&&preview.patches.size()==1;
         DepthMap.State one=map.update(shot(0,130,0),depth,color,empty);
         assert one.renderStyle(2)==2;
-        assert one.scale.hits==80&&one.layers.size()==1&&one.faces>10000;
-        DepthMap.Surface surface=one.layers.get(0);
+        assert one.scale.hits==80&&one.patches.size()==1&&one.faces>10000;
+        DepthMap.Surface surface=one.patches.get(0);
         for(int i=0;i<surface.triangles.length;i+=3){
             float d=surface.depth[surface.triangles[i]];
             assert d==surface.depth[surface.triangles[i+1]]&&d==surface.depth[surface.triangles[i+2]];
         }
         for(int i=0;i<10;i++){
             DepthMap.State repeat=map.update(shot(0,130,0),depth,color,empty);
-            assert repeat.layers.size()==1&&repeat.points==one.points;
+            assert repeat.patches.size()==1&&repeat.points==one.points;
         }
         DepthMap.State lost=map.update(start,depth,color,empty);
         assert lost.scale==null&&lost.points==one.points;
         DepthMap.State turned=map.update(shot(0,130,Math.PI/2),depth,color,empty);
         stored(turned);
-        assert turned.layers.size()==2&&turned.points>one.points;
-        assert map.update(shot(1,130,Math.PI/2),depth,color,empty).layers.size()==1;
-        assert map.update(shot(1,160,0),depth,color,empty).layers.size()==1;
+        assert turned.patches.size()==2&&turned.points>one.points;
+        assert map.update(shot(1,130,Math.PI/2),depth,color,empty).patches.size()==1;
+        assert map.update(shot(1,160,0),depth,color,empty).patches.size()==1;
         Target person=new Target(0,.3f,.3f,.6f,.6f,.9f,.7f);
         DepthMap.State masked=new DepthMap().update(shot(0,130,0),depth,color,Collections.singletonList(person));
         assert masked.points<one.points&&masked.scale.hits>0;

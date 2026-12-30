@@ -1,0 +1,30 @@
+<svg xmlns:xlink="http://www.w3.org/1999/xlink" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 980 442" width="980" height="442" font-family="system-ui, Noto Sans CJK SC, sans-serif" fill="#182941">
+  <title>同一块显示器的水平截面，v1.0.1 出现三层，v1.1.0 保持一层</title>
+  <desc>输入三帧合成深度 1.00、0.84 和 0.68 米。第三帧后取世界坐标 Y 等于 1.308 米的网格截面，在横向每隔 2 毫米取样。两图的纵轴为向前的距离，横轴为左右位置。</desc>
+  <rect width="980" height="442" fill="#f4f7fc" rx="18"/>
+  <text x="36" y="48" font-size="27" font-weight="700">同一块显示器，转动手机后留下了几层？</text>
+  <text x="37" y="80" font-size="17" fill="#485f78">合成回放　手机原地从 −4° 转到 0°、+4°，依次输入 1.00、0.84、0.68 米的深度估计。</text>
+  <rect x="30" y="106" width="450" height="270" fill="#fff" rx="14"/>
+  <rect x="500" y="106" width="450" height="270" fill="#fff" rx="14"/>
+  <g font-size="20" font-weight="700">
+    <text x="54" y="145">v1.0.1</text><text x="454" y="145" text-anchor="end" fill="#b94824">3 层</text>
+    <text x="524" y="145">v1.1.0</text><text x="924" y="145" text-anchor="end" fill="#007566">1 层</text>
+  </g>
+  <defs>
+    <g id="axes">
+      <path d="M113 193H453M113 257H453M113 321H453M283 168V341" stroke="#d7e1ef" stroke-width="1.5" stroke-dasharray="4 4"/>
+      <g font-size="16" fill="#405a78">
+        <text x="53" y="199">1.00 m</text><text x="53" y="263">0.84 m</text><text x="53" y="327">0.68 m</text>
+        <text x="283" y="358" text-anchor="middle">↑ 拍摄方向</text>
+      </g>
+    </g>
+  </defs>
+  <use xlink:href="#axes"/><use xlink:href="#axes" x="470"/>
+  <!-- Horizontal intervals from triangle intersections. At 0.5 px/mm,
+       z=1000 spans [-320,318], z=840 [-270,270], z=680 [-216,216]. -->
+  <g fill="none" stroke-width="7" stroke-linecap="round">
+    <path d="M123 193H442M593 193H912" stroke="#008575"/>
+    <path d="M148 257H418M175 321H391" stroke="#d65a30"/>
+  </g>
+  <text x="37" y="414" font-size="16" fill="#485f78">俯视第三帧后的网格截面。横线代表重建出的屏幕。保留第一帧的距离仍可能保留它的误差。</text>
+</svg>

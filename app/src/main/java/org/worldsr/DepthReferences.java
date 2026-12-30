@@ -3,7 +3,7 @@ package org.worldsr;
 import java.util.*;
 import org.worldsr.WireMap.V;
 
-/** View references survive pruning of the seven visible meshes. They contain
+/** View references outlive individual surfel observations. They contain
  * no GL resources. Corrections read from a fixed observation, not the last
  * blended mesh, so revisiting the same spot does not compound scale errors. */
 final class DepthReferences {
@@ -20,6 +20,7 @@ final class DepthReferences {
         }
     }
     private final ArrayDeque<Reference> saved=new ArrayDeque<>();
+    final boolean[] supported=new boolean[113*113];
     void clear(){saved.clear();}
 
     private static int color(byte[] rgba,int i,int w,int h){
@@ -32,6 +33,7 @@ final class DepthReferences {
     }
 
     int apply(DepthCamera view,DepthScale scale,float[] z,float[] rays,byte[] rgba,int w,int h){
+        Arrays.fill(supported,false);
         Reference best=null;
         double cost=Double.POSITIVE_INFINITY;
         for(Reference r:saved){
@@ -52,7 +54,7 @@ final class DepthReferences {
         return matches;
     }
 
-    private static int align(Reference ref,DepthCamera view,float[] z,float[] rays,byte[] rgba,int w,int h){
+    private int align(Reference ref,DepthCamera view,float[] z,float[] rays,byte[] rgba,int w,int h){
         V eye=view.lens.eye,oldForward=ref.view.lens.forward;
         double offset=eye.sub(ref.view.lens.eye).dot(oldForward);
         float[] uvz=new float[3],expected=new float[z.length];
@@ -104,7 +106,7 @@ final class DepthReferences {
             int t=4*((i/w)*4/h)+(i%w)*4/w;
             if(!trusted[t]||Math.abs(expected[i]/z[i]-sum[t])>.09)continue;
             z[i]+=.90f*(expected[i]-z[i]);
-            corrected++;
+            supported[i]=true;corrected++;
         }
         return corrected;
     }

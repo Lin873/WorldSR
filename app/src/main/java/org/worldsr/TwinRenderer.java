@@ -71,10 +71,10 @@ final class TwinRenderer {
         for(Iterator<Slot> it=uploaded.values().iterator();it.hasNext();){
             Slot slot=it.next();
             boolean live=false;
-            for(DepthMap.Surface s:state.layers)if(slot.surface.rgba==s.rgba){live=true;break;}
+            for(DepthMap.Surface s:state.patches)if(slot.surface.rgba==s.rgba){live=true;break;}
             if(!live){slot.delete();it.remove();}
         }
-        if(state.layers.isEmpty()||style==0)return;
+        if(state.patches.isEmpty()||style==0)return;
         Pose camera=view.camera;
         glUseProgram(program);
         glUniform4f(eye,camera.x,camera.z,camera.cos,camera.sin);
@@ -82,8 +82,8 @@ final class TwinRenderer {
         glUniform4f(lens,Viewpoint.DISTANCE,1-2*Viewpoint.PIVOT,.019f*height*view.zoom,0);
         glEnableVertexAttribArray(pos);glEnableVertexAttribArray(uv);
         glActiveTexture(GL_TEXTURE0);
-        for(int i=state.layers.size()-1;i>=0;i--){
-            DepthMap.Surface s=state.layers.get(i);
+        for(int i=state.patches.size()-1;i>=0;i--){
+            DepthMap.Surface s=state.patches.get(i);
             Slot slot=uploaded.get(s.rgba);
             if(slot==null)uploaded.put(s.rgba,slot=new Slot());
             bind(slot,s);

@@ -27,7 +27,9 @@ public class JniReplay {
         double[] result=new double[610];
         Tracking tracking=new Tracking();
         DepthMap dense=new DepthMap();
-        int attempts=0,scaled=0,peakLayers=0,peakFaces=0,planes=0,reused=0;
+        long mapNs=0;
+        int peakStable=0,peakSurfels=0;
+        int attempts=0,scaled=0,peakPatches=0,peakFaces=0,planes=0,reused=0;
         Stillness frameCheck=new Stillness();
         WireMap wire=new WireMap();
         int maxEdges=0,maxFaces=0;
@@ -81,15 +83,21 @@ public class JniReplay {
                                 if(y>=0&&y<480)rgb[i]=(pixels[y*752+x]&255)*0x010101;
                             }
                             byte[] texture=DepthMap.prepare(rgb,camera,FloatBuffer.allocate(256*256*3));
+                            long beginMap=System.nanoTime();
                             DepthMap.State state=dense.update(camera,prediction,texture,Collections.emptyList());
+                            mapNs+=System.nanoTime()-beginMap;
                             if(dense.planePoints>0)planes++;
                             if(dense.alignedPoints>0)reused++;
                             attempts++;
                             if(state.scale!=null&&state.scale.hits>0){
+                                assert state.points==dense.surfels.size();
+                                assert state.points<=SurfelMap.LIMIT&&state.patches.size()<=SurfelMap.CHARTS;
+                                peakStable=Math.max(peakStable,dense.surfels.stable);
+                                peakSurfels=Math.max(peakSurfels,state.points);
                                 scaled++;peakFaces=Math.max(peakFaces,state.faces);
-                                peakLayers=Math.max(peakLayers,state.layers.size());
+                                peakPatches=Math.max(peakPatches,state.patches.size());
                             }
-                            for(DepthMap.Surface surface:state.layers)
+                            for(DepthMap.Surface surface:state.patches)
                                 assert surface.camera.generation==tracking.generation;
                         }
                         if(tracking.generation>0&&restored<0){
@@ -119,10 +127,11 @@ public class JniReplay {
             }
         }finally{NativeVio.destroy(handle);}
         if(args.length>2){
-            System.out.println("Depth calibrated="+scaled+"/"+attempts+" peak layers="+peakLayers+" triangles="+peakFaces);
+            System.out.println("Depth calibrated="+scaled+"/"+attempts+" peak patches="+peakPatches+" triangles="+peakFaces);
             System.out.println("Frames with plane correction="+planes+" reference matches="+reused);
-            assert planes>0&&reused>0;
-            assert scaled>10&&peakLayers>1&&peakFaces>2000;
+            System.out.println("Peak surfels="+peakSurfels+" confirmed="+peakStable+" mean map ms="+mapNs/1e6/attempts);
+            assert planes>0&&reused>0&&peakStable>1000;
+            assert scaled>10&&peakPatches>1&&peakFaces>2000;
         }
         if(extended){
             lines.close();

@@ -30,15 +30,15 @@ public class RgbdTest {
     // This isolates scale jitter from actual motion and new image content.
     static void jitter(Raster truth,DepthCamera cam,float[] prediction,byte[] color){
         DepthMap sequence=new DepthMap();
-        DepthMap.Surface reference=sequence.update(cam,prediction,color,Collections.emptyList()).layers.get(0);
+        DepthMap.Surface reference=sequence.update(cam,prediction,color,Collections.emptyList()).patches.get(0);
         double before=0,after=0;
         int n=0;
         for(int seed=0;seed<6;seed++){
             DepthCamera other=sample(truth,new BitSet(),8501+seed);
             DepthMap.State independent=new DepthMap().update(other,prediction,color,Collections.emptyList());
             if(independent.scale==null||independent.scale.hits==0)continue;
-            DepthMap.Surface raw=independent.layers.get(0);
-            DepthMap.Surface fused=sequence.update(other,prediction,color,Collections.emptyList()).layers.get(0);
+            DepthMap.Surface raw=independent.patches.get(0);
+            DepthMap.Surface fused=sequence.update(other,prediction,color,Collections.emptyList()).patches.get(0);
             for(short i:reference.points)if(raw.depth[i]>0&&fused.depth[i]>0){
                 before+=Math.abs(raw.depth[i]-reference.depth[i]);
                 after+=Math.abs(fused.depth[i]-reference.depth[i]);
@@ -65,7 +65,7 @@ public class RgbdTest {
             }
             DepthMap.State state=new DepthMap().update(cam,prediction,color,Collections.emptyList());
             assert state.scale!=null&&state.scale.hits>0;
-            DepthMap.Surface s=state.layers.get(0);
+            DepthMap.Surface s=state.patches.get(0);
             double[] errors=new double[s.depth.length];
             double rel=0;
             int count=0;

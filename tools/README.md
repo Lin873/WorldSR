@@ -26,11 +26,12 @@ cmake --build "$D/linux" --target replay worldvio -j 2
 python3 tests/evaluate.py "$MAV" "$D/trajectory.csv"
 J=app/src/main/java/org/worldsr
 unzip -p "$D/opencv.aar" classes.jar > "$D/cv.jar"
-javac -encoding UTF-8 -cp "$D/cv.jar" -d "$D/classes" "$J"/{Target,Tracker,Supports,Pose,Motion,Viewpoint,ImuBuffer,Navigation,Tracking,Stillness,DepthCamera,DepthScale,DepthPlanes,DepthReferences,DepthMap,Snapshot,WireMap,Panels,SampleRoom,Structure,LineDetector,Boundaries,NativeVio}.java tests/{RoomTest,GeometryTest,DepthTest,SurfaceTest,LineTest,JniReplay}.java
+javac -encoding UTF-8 -cp "$D/cv.jar" -d "$D/classes" "$J"/{Target,Tracker,Supports,Pose,Motion,Viewpoint,ImuBuffer,Navigation,Tracking,Stillness,DepthCamera,DepthScale,DepthPlanes,DepthReferences,SurfelMap,DepthMap,Snapshot,WireMap,Panels,SampleRoom,Structure,LineDetector,Boundaries,NativeVio}.java tests/{RoomTest,GeometryTest,DepthTest,SurfaceTest,SurfelTest,LineTest,JniReplay}.java
 java -ea -cp "$D/classes" org.worldsr.RoomTest
 java -ea -cp "$D/classes" org.worldsr.GeometryTest
 java -ea -cp "$D/classes" org.worldsr.DepthTest
 java -ea -cp "$D/classes" org.worldsr.SurfaceTest
+java -ea -cp "$D/classes" org.worldsr.SurfelTest
 java -ea -cp "$D/classes:$D/cv.jar" org.worldsr.LineTest "$D/libopencv_java490.so"
 LD_LIBRARY_PATH="$D:$D/linux" java -ea -Djava.library.path="$D/linux" -cp "$D/classes:$D/cv.jar" org.worldsr.JniReplay "$MAV" "$D/libopencv_java490.so"
 ```
@@ -50,7 +51,7 @@ javac -encoding UTF-8 -cp "$D/classes" -d "$D/classes" tests/RgbdTest.java
 java -ea -cp "$D/classes" org.worldsr.RgbdTest "$REDWOOD" "$D/redwood-predictions"
 ```
 
-EuRoC 的 cam0 图像本身是正向的，回放每五帧推理一次，使用同一时刻的位姿和三维地标。v1.0.1 在 820 帧中取 164 帧推理，排除遮挡和定位无效的帧后，131 帧进入校准，128 帧通过一致性检查。插入的 20 帧黑屏中没有有效定位，第 471 帧恢复。检查每个保留的表面都来自当前地图。本轮回放中 105 帧使用了立面校正，112 帧复用了视角参考。通过率只反映内部一致性。
+EuRoC 的 cam0 图像本身是正向的，回放每五帧推理一次，使用同一时刻的位姿和三维地标。v1.1.0 在 820 帧中取 164 帧推理，排除遮挡和定位无效的帧后，131 帧进入校准，128 帧通过一致性检查。插入的 20 帧黑屏中没有有效定位，第 471 帧恢复。检查每个保留的表面都来自当前地图。本轮回放中 105 帧使用了立面校正，112 帧复用了视角参考。通过率只反映内部一致性。
 
 Redwood 的五帧来自同一场景。每帧随机选择 96 个有效真值点模拟稀疏地标，其余有效网格点按原始深度图计算误差。每帧单独建图，不传递历史深度。这五帧用于比较和选择局部校正方案，样本之间高度相关，结果不代表新场景或手机精度。
 
@@ -61,6 +62,14 @@ Redwood 的五帧来自同一场景。每帧随机选择 96 个有效真值点�
 | 2 | 8408 | 79 | 0.044 | 0.567 | 0.081 |
 | 3 | 8423 | 73 | 0.056 | 0.450 | 0.079 |
 | 4 | 8433 | 78 | 0.043 | 0.451 | 0.073 |
+
+<a id="surfel-110"></a>
+### v1.1.0 表面融合回归
+
+- `SurfelTest` 固定相机位置，朝向依次为 −4°、0°、+4°。保持屏幕图像不变，背景地标提供尺度，屏幕局部估距依次为 1.00、0.84、0.68 米。用世界坐标中的直线求交渲染使用的三角形。在屏幕中央附近，v1.0.1 第三帧同时命中 0.68、0.84 和 1.00 米，v1.1.0 只命中 1.00 米。反向输入时，第三帧只命中 0.68 米。两种次序下，屏幕内部的 9 × 7 条采样线均只命中一层。这项测试不验证绝对距离。
+- [网格截面图](../docs/monitor-110.svg)取第三帧，固定世界坐标 Y = 1.308 米，沿 X 每 2 毫米采样一次，取交点的 Z 值。只画出 X 在 ±0.35 米内的水平截面。三帧深度为人为注入，未使用手机拍摄图像。
+- 模拟 0.62 米处出现与屏幕颜色不同的遮挡物。单次异常没有写成新层，连续两次确认后中心能查到 0.62 和 1.00 米两层。遮挡物移走后首帧恢复，63 条采样线无重复和缺失。另检查连续转动 65 次后的容量与已发布网格的不可变性。
+- 采用下方同样的回转扰动，目标宽度从 1.658 米变为 1.672 米，变化约 0.87%。Redwood 固定首图更换六组地标的平均深度变化为 0.27 厘米，独立拟合为 4.92 厘米。这里比较同一张图的重复性，不能代替真机移动拍摄。
 
 ### v1.0.1 表面和重复观测回归
 

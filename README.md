@@ -1,10 +1,20 @@
-# WorldSR 1.0.1
+# WorldSR 1.1.0
 
 面向 Android 手机的第三人称场景感知实验。Apache-2.0 开源。蓝色人物代表持机者，网格上显示物体与行走轨迹。仅申请相机权限，全程本地推理，默认只在内存建图。主动保存后会在应用私有目录保留一份带纹理的实景。
 
-**[下载 WorldSR-v1.0.1.apk](https://raw.githubusercontent.com/Lin873/WorldSR/downloads/WorldSR-v1.0.1.apk)** · [SHA-256](https://raw.githubusercontent.com/Lin873/WorldSR/downloads/WorldSR-v1.0.1.apk.sha256)
+**[下载 WorldSR-v1.1.0.apk](https://raw.githubusercontent.com/Lin873/WorldSR/downloads/WorldSR-v1.1.0.apk)** · [SHA-256](https://raw.githubusercontent.com/Lin873/WorldSR/downloads/WorldSR-v1.1.0.apk.sha256)
 
-与 v1.0.0 同测试签名，可覆盖安装。Android 10 以上 ARM64。无需 ARCore，仅申请相机权限。
+与 v1.0.1 同测试签名，可覆盖安装。Android 10 以上 ARM64。无需 ARCore，仅申请相机权限。
+
+### v1.1.0 · 减少同一物体的多层重影
+
+- **实景和点云共用一张局部表面地图**　每次采集先把已知表面点（Surfel）投影到新视角。比较距离、颜色和朝向。匹配成功后，更新原来的点并移除它在旧纹理中的绘制索引。原地转动时，单次深度跳变不再直接增加一层屏幕。
+- **区分遮挡和距离波动**　外观相近但距离突然改变时，保留原来的几何，等待更多观测再逐步修正。外观和距离同时变化时，连续观测支持的新前景可以遮住原来的背景。移开前景后重新匹配背景。屏幕内容切换、相似颜色遮挡和位姿错误仍可能造成误判。
+- **观察融合过程**　进入「空间 → 实景」，点左上数据卡可查看稳定表面点、匹配、新增、深度冲突和确认变化。融合只影响新采集的地图。已有快照可以继续回看，几何保持原样。
+
+![原地转动合成测试的俯视截面，旧版保留三层，新版保留一层](docs/monitor-110.svg)
+
+[离线回归方法和结果](tools/README.md#surfel-110)　图中测试刻意给同一块屏幕输入三种距离，检查网格是否重复。首次估距可能偏近或偏远，即使只剩一层也可能有误差。
 
 ### v1.0.1 · 实景表面与回转稳定性
 
@@ -27,9 +37,9 @@
 
 **保存与回看**　在点云或实景模式下，进入「设置 → 保存当前实景」，确认后写入一份本机快照，覆盖前需再次确认。「设置 → 离线回看」关闭相机，可以拖动、缩放或切换点云。点「返回实拍」重新启动定位。保存的纹理可能包含隐私信息，可在设置里删除。没有自动保存、云同步或跨会话重定位。
 
-**估计范围**　当前仅保留最多七张观测中仍可用的局部表面。动态物体用检测框排除，漏检可能留下残影。遮挡、玻璃、反光、远处和细小物体会出现孔洞、弯曲或错位。没有生成从未拍到的背面。请勿用于测量、避障或楼梯导航。
+**估计范围**　局部地图最多保留 49,152 个表面点和 12 张纹理。转出视野较久或超出容量的区域会逐渐被淘汰。动态物体用检测框排除，漏检可能留下残影。遮挡、玻璃、反光、远处和细小物体会出现孔洞、弯曲或错位。没有生成从未拍到的背面。请勿用于测量、避障或楼梯导航。
 
-**实现**　MiDaS v2.1 Small 以 256×256 的 RGB 输入预测相对逆深度。用同一曝光时刻的 XRSLAM 地标拟合逆深度的比例和偏移，过滤异常值并做局部校正。校准失败时不累积新数据。相邻视角按重投影融合，剔除已经看穿的旧表面。点云和网格共用几何与纹理。原 SR 物体距离仍由类别、姿态和地面约束估算。两条渲染路径共享定位和世界坐标。
+**实现**　MiDaS v2.1 Small 以 256×256 的 RGB 输入预测相对逆深度。用同一曝光时刻的 XRSLAM 地标拟合逆深度的比例和偏移，过滤异常值并做局部校正。校准失败时不累积新数据。将每个表面点的位置、法向、覆盖范围、颜色和观测权重保存在世界坐标系下，沿新视角的射线估计旧表面的深度，再融合新观测。点云和网格共用几何与纹理。原 SR 物体距离仍由类别、姿态和地面约束估算。两条渲染路径共享定位和世界坐标。
 
 深度模型在独立 CPU 双线程解释器上运行，忙时跳帧，系统温控升高时减频或暂停。OpenGL ES 负责绘制，无 NPU 加速。模型随包提供，不需要下载。实机性能取决于镜头、移动速度和温度。
 
@@ -166,7 +176,7 @@ v0.2.0 针对首版的抖动、漏检闪烁、俯仰不自然和估距偏差进�
 建议在平地上距椅子约 2.5 米处保持镜头高度不变，先静止，再慢慢俯拍并回正。让椅脚完整入镜，观察编号、图标和前向距离。短暂遮挡时图标应变淡，较长遮挡后移除。「识别」保留原始检测结果，便于和三维视图对照。
 
 1. 在系统的「关于手机」中查看 Android 版本。安装条件是 Android 10（API 29）及以上、ARM64 和后摄。系统品牌版本号与 Android API 级别不同。无需 Google Play 服务或 ARCore。
-2. 打开 WorldSR-v1.0.1.apk，按系统提示安装。仅对可信的安装来源授权。测试包使用临时签名，后续如签名变化需卸载旧版后安装。
+2. 打开 WorldSR-v1.1.0.apk，按系统提示安装。仅对可信的安装来源授权。测试包使用临时签名，后续如签名变化需卸载旧版后安装。
 3. 竖持手机并允许相机权限。对准光线充足的椅子或站立的人，尽量让目标完整入镜。SR 画面底部的 ms 包括图像转换、推理和目标平滑。
 4. 点击「识别」核对后摄方向、类别、置信度。点击「空间」查看对应位置。目标从画面左侧移动到右侧时，图标也应向右移动。靠近目标时估算距离通常减小。
 5. 点击「设置 → 演示场景」会关闭后摄并显示固定示例。点击「设置 → 返回实拍」恢复相机。若权限被永久拒绝，在系统应用设置中允许相机，再点击「设置 → 手动重置」。
@@ -191,11 +201,12 @@ Android Studio 打开根目录，安装 JDK 17、Android SDK 35 和 Build Tools 
 ```sh
 ./gradlew :app:assembleDebug
 adb install -r app/build/outputs/apk/debug/app-debug.apk
-javac -encoding UTF-8 -d build/check app/src/main/java/org/worldsr/{Target,Tracker,Supports,Pose,Motion,Viewpoint,ImuBuffer,Navigation,Tracking,Stillness,DepthCamera,DepthScale,DepthPlanes,DepthReferences,DepthMap,Snapshot,WireMap,Panels,SampleRoom,Structure,Boundaries,FrameStats,Latest,LensChoice,RangeFusion}.java tests/{WalkingTest,RoomTest,GeometryTest,DepthTest,SurfaceTest,FusionTest,LensChoiceTest,ProjectionTest,LatestTest}.java
+javac -encoding UTF-8 -d build/check app/src/main/java/org/worldsr/{Target,Tracker,Supports,Pose,Motion,Viewpoint,ImuBuffer,Navigation,Tracking,Stillness,DepthCamera,DepthScale,DepthPlanes,DepthReferences,SurfelMap,DepthMap,Snapshot,WireMap,Panels,SampleRoom,Structure,Boundaries,FrameStats,Latest,LensChoice,RangeFusion}.java tests/{WalkingTest,RoomTest,GeometryTest,DepthTest,SurfaceTest,SurfelTest,FusionTest,LensChoiceTest,ProjectionTest,LatestTest}.java
 java -ea -cp build/check org.worldsr.RoomTest
 java -ea -cp build/check org.worldsr.GeometryTest
 java -ea -cp build/check org.worldsr.DepthTest
 java -ea -cp build/check org.worldsr.SurfaceTest
+java -ea -cp build/check org.worldsr.SurfelTest
 java -ea -cp build/check org.worldsr.ProjectionTest
 java -ea -cp build/check org.worldsr.WalkingTest
 java -ea -cp build/check org.worldsr.LatestTest

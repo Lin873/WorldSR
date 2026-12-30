@@ -20,8 +20,8 @@ final class Snapshot {
         out.writeInt(MAGIC);out.writeFloat(zoom);
         out.writeFloat(actor.x);out.writeFloat(actor.z);
         out.writeFloat(actor.yaw);out.writeFloat(actor.pitch);
-        out.writeInt(map.layers.size());
-        for(DepthMap.Surface layer:map.layers){
+        out.writeInt(map.patches.size());
+        for(DepthMap.Surface layer:map.patches){
             out.writeInt(layer.cols);out.writeInt(layer.rows);
             out.writeInt(layer.points.length);
             byte[] texture=new byte[layer.rgba.length];

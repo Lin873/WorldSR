@@ -19,7 +19,7 @@ final class DepthWorker {
     private final PowerManager power;
     private final Listener listener;
     private final ExecutorService worker=Executors.newSingleThreadExecutor();
-    private final DepthMap map=new DepthMap();
+    private DepthMap map;
     private final int[] rgb=new int[320*320];
     private final float[] prediction=new float[256*256];
     private final ByteBuffer input=buffer(prediction.length*12),output=buffer(prediction.length*4);
@@ -57,6 +57,7 @@ final class DepthWorker {
                     return;
                 }
                 if(engine==null)engine=open();
+                if(map==null)map=new DepthMap();
                 byte[] rgba=DepthMap.prepare(rgb,camera,input.asFloatBuffer());
                 input.rewind();output.clear();
                 long begin=SystemClock.elapsedRealtime();
@@ -74,6 +75,11 @@ final class DepthWorker {
                         " ms\n取帧至建图 "+(done-capture)+" ms  ·  "+rate+"\n"+fit+"\n"+
                         "立面校正 "+map.planePoints+" 点  ·  视角复用 "+map.alignedPoints+" 点\n"+
                         state.points+" 点  ·  "+state.faces+" 面  ·  温控等级 "+thermal;
+                if(state.scale!=null&&state.scale.hits>0){
+                    SurfelMap pool=map.surfels;
+                    details+="\n稳定表面点 "+pool.stable+"  ·  匹配 "+pool.matched+
+                            "  ·  新增 "+pool.added+"\n深度冲突 "+pool.conflicts+"  ·  确认变化 "+pool.confirmed;
+                }
                 listener.result(camera,state,state.status()+"  ·  "+rate,details);
             }catch(Exception|LinkageError|OutOfMemoryError e){
                 failed=true;
@@ -83,7 +89,10 @@ final class DepthWorker {
                 long now=SystemClock.elapsedRealtime();
                 long gap=thermal>=PowerManager.THERMAL_STATUS_SEVERE?2000:
                         thermal>=PowerManager.THERMAL_STATUS_MODERATE?600:180;
-                next=Math.max(start+gap,now+Math.min(300,(now-start)/4));
+                // The camera already samples only on recognition frames.
+                // Avoid another 25% wait on long inferences when cool.
+                long rest=thermal>=PowerManager.THERMAL_STATUS_LIGHT?Math.min(300,(now-start)/4):0;
+                next=Math.max(start+gap,now+rest);
                 busy=false;
             }
         });

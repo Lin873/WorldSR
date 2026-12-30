@@ -419,7 +419,7 @@ final class Scene extends View {
         p.setColor(demo?0xffff9e30:blue);c.drawCircle(290,36,4,p);
         int live=0;
         for(Target t:targets)if(t.opacity==1)live++;
-        text(c,reviewing()?map.layers.size()+" 帧":live+" 个目标",303,41,14,ink,false);
+        text(c,reviewing()?"已保存":live+" 个目标",303,41,14,ink,false);
         if(raw&&targets.isEmpty() && status.endsWith("ms"))text(c,"请将后摄对准人、椅子或沙发",195,165,15,muted,true);
         if(!fusionInfo.isEmpty()){
             p.setColor(0xf0ffffff);

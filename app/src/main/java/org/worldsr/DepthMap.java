@@ -4,10 +4,10 @@ import java.util.*;
 import java.nio.FloatBuffer;
 import org.worldsr.WireMap.V;
 
-/** One writer, immutable snapshots. Each grid retains its own texture and
- * projection. Reprojection never relies on a detector assigning a class. */
+/** Scale and deproject one exposure. Only the surfel pool owns live geometry.
+ * Immutable UV patches are read by GL and manual snapshot export. */
 final class DepthMap {
-    static final int N=256,LIMIT=7;
+    static final int N=256,LIMIT=SurfelMap.CHARTS;
     static final class Surface {
         final DepthCamera camera;
         final int cols,rows;
@@ -51,13 +51,13 @@ final class DepthMap {
     }
     static final class State {
         static final State EMPTY=new State(Collections.emptyList(),null,0);
-        final List<Surface> layers;
+        final List<Surface> patches;
         final DepthScale scale;
         final int anchors,points,faces;
         State(List<Surface> surfaces,DepthScale fit,int anchors){
-            layers=surfaces;scale=fit;this.anchors=anchors;
+            patches=surfaces;scale=fit;this.anchors=anchors;
             int p=0,t=0;
-            for(Surface s:layers){p+=s.points.length;t+=s.triangles.length/3;}
+            for(Surface s:patches){p+=s.points.length;t+=s.triangles.length/3;}
             points=p;faces=t;
         }
         int renderStyle(int selected){
@@ -66,14 +66,16 @@ final class DepthMap {
             return selected==2&&scale!=null&&scale.hits==0?1:selected;
         }
         String status(){
-            if(scale==null)return layers.isEmpty()?"等待深度":"标定不足 · 保留地图";
-            return scale.hits==0?"相对点云 · 等待距离校准":"融合 "+layers.size()+" 帧";
+            if(scale==null)return patches.isEmpty()?"等待深度":"标定不足 · 保留地图";
+            return scale.hits==0?"相对点云 · 等待距离校准":"表面地图 · "+points+" 点";
         }
     }
     private final DepthReferences references=new DepthReferences();
     int planePoints,alignedPoints;
-    private List<Surface> history=Collections.emptyList();
-    private static int columns(float span){return Math.round(112*span)+1;}
+    final SurfelMap surfels=new SurfelMap();
+    private List<Surface> display=Collections.emptyList();
+    private DepthCamera previous;
+    static int columns(float span){return Math.round(112*span)+1;}
     private static int index(float u,float v){
         return Math.min(N-1,(int)(v*N))*N+Math.min(N-1,(int)(u*N));
     }
@@ -165,15 +167,15 @@ final class DepthMap {
     }
     State update(DepthCamera view,float[] prediction,byte[] color,List<Target> boxes){
         planePoints=alignedPoints=0;
-        if(!history.isEmpty()){
-            DepthCamera old=history.get(0).camera;
-            if(old.generation!=view.generation||old.cm!=view.cm){
-                history=Collections.emptyList();references.clear();
-            }
+        if(previous!=null&&(previous.generation!=view.generation||previous.cm!=view.cm||
+                previous.width!=view.width||previous.height!=view.height||previous.angle!=view.angle||
+                !Arrays.equals(previous.lens.k,view.lens.k))){
+            display=Collections.emptyList();references.clear();surfels.clear();
         }
+        previous=view;
         DepthScale scale=calibrate(view,prediction,boxes);
-        if(scale==null&&history.isEmpty())scale=DepthScale.relative(prediction);
-        if(scale==null)return new State(history,null,view.landmarks.length);
+        if(scale==null&&display.isEmpty())scale=DepthScale.relative(prediction);
+        if(scale==null)return new State(display,null,view.landmarks.length);
         int w=columns(view.spanU),h=columns(view.spanV);
         float[] z=new float[w*h],vertices=new float[z.length*5];
         boolean[] valid=new boolean[z.length];
@@ -198,52 +200,23 @@ final class DepthMap {
             vertices[o+2]=(float)(f.z+sx*r.z+sy*b.z);
             vertices[o+3]=u;vertices[o+4]=v;
         }
-        if(count<z.length/12)return new State(history,null,view.landmarks.length);
+        if(count<z.length/12)return new State(display,null,view.landmarks.length);
 
         if(metric){
             refine(view,prediction,boxes,scale,z,w,h);
             planePoints=DepthPlanes.correct(view,z,vertices,w,h);
             alignedPoints=references.apply(view,scale,z,vertices,color,w,h);
+            display=surfels.integrate(view,z,vertices,color,w,h,references.supported);
+            return new State(display,scale,view.landmarks.length);
         }
-        List<Surface> next=new ArrayList<>();
-        float[] sum=new float[z.length],uvz=new float[3];
-        int[] hits=new int[z.length];
-        for(Surface old:history){
-            boolean sameView=old.camera.lens.eye.distance(view.lens.eye)<.045&&
-                    old.camera.lens.forward.dot(view.lens.forward)>.999&&
-                    old.camera.lens.right.dot(view.lens.right)>.999;
-            boolean[] keep=new boolean[old.depth.length];
-            int remaining=0;
-            for(short point:old.points){
-                int a=point*5;
-                if(view.project(old.vertices[a],old.vertices[a+1],old.vertices[a+2],uvz)){
-                    int j=Math.min(h-1,(int)(uvz[1]*h))*w+Math.min(w-1,(int)(uvz[0]*w));
-                    if(valid[j]){
-                        float delta=uvz[2]-z[j],tolerance=.055f+.06f*z[j];
-                        if(Math.abs(delta)<tolerance){sum[j]+=uvz[2];hits[j]++;}
-                        // Remove superseded samples and those now in free space.
-                        // A point occluded by a closer surface remains in memory.
-                        if(delta<=tolerance)continue;
-                    }
-                }
-                keep[point]=true;remaining++;
-            }
-            if(!sameView&&remaining>=old.depth.length/12&&next.size()<LIMIT-1){
-                next.add(remaining==old.points.length?old:
-                        new Surface(old.camera,old.depth,old.rgba,old.vertices,keep));
-            }
-        }
+        // A scale-free preview never enters world memory.
         V eye=view.lens.eye;
         for(int i=0;i<z.length;i++)if(valid[i]){
-            if(hits[i]>0)z[i]+=(sum[i]/hits[i]-z[i])*.55f;
             int o=i*5;
             vertices[o]=(float)(eye.x+vertices[o]*z[i]);
             vertices[o+1]=(float)(eye.y+vertices[o+1]*z[i]);
             vertices[o+2]=(float)(eye.z+vertices[o+2]*z[i]);
-            if(metric&&Math.abs(vertices[o+1])<.07)vertices[o+1]=.008f;
         }
-        next.add(0,new Surface(view,z,color,vertices,valid));
-        if(metric)history=next;
-        return new State(next,scale,view.landmarks.length);
+        return new State(Collections.singletonList(new Surface(view,z,color,vertices,valid)),scale,view.landmarks.length);
     }
 }

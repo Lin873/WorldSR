@@ -56,7 +56,7 @@ public class SurfaceTest {
         DepthMap.State state=map.update(camera(yaw,factor,generation,advance),
                 prediction,texture,Collections.emptyList());
         assert state.scale!=null&&state.scale.hits>0;
-        return state.layers.get(0);
+        return state.patches.get(0);
     }
     static int at(DepthMap.Surface s,double u,double v){
         return (int)(v*s.rows)*s.cols+(int)(u*s.cols);
@@ -101,6 +101,9 @@ public class SurfaceTest {
         assert Math.abs(width(observe(scene,0,.79,1,0,0,false))/initial-.79)<.01;
         DepthMap other=new DepthMap();
         observe(other,0,1,0,0,0,false);
+        // A conflicting depth and a fully changed appearance require a
+        // second observation before committing the replacement.
+        assert Math.abs(width(observe(other,0,.79,0,0,0,true))/initial-1)<.01;
         assert Math.abs(width(observe(other,0,.79,0,0,0,true))/initial-.79)<.01;
     }
 }
