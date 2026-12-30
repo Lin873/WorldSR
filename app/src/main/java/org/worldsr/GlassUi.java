@@ -71,7 +71,7 @@ final class GlassUi {
         monitor=new LoadMonitor(m,this::readings);
         readings(LoadStats.WAITING);
         monitor();
-        scene.srOverlay=preferences.getBoolean("photoOverlay",false);
+        scene.photoObjects=preferences.getBoolean("photoOverlay",false);
         modeRow=layout(false);
         modeRow.setGravity(Gravity.CENTER);
         FrameLayout.LayoutParams layout=new FrameLayout.LayoutParams(MATCH_PARENT,dp(48),Gravity.TOP);
@@ -104,7 +104,7 @@ final class GlassUi {
         modelFace.setGravity(Gravity.CENTER);
         modelIcon=new Glyph();modelIcon.symbol=7;
         modelFace.addView(modelIcon,dp(19),dp(19));
-        modelLabel=text("SR 模型",12,INK,true);
+        modelLabel=text("物体模型",12,INK,true);
         modelLabel.setPadding(dp(4),0,0,0);modelLabel.setMaxLines(1);
         modelLabel.setAutoSizeTextTypeUniformWithConfiguration(9,12,1,android.util.TypedValue.COMPLEX_UNIT_SP);
         modelFace.addView(modelLabel,WRAP_CONTENT,WRAP_CONTENT);
@@ -114,12 +114,12 @@ final class GlassUi {
             @Override public void onInitializeAccessibilityNodeInfo(View v,android.view.accessibility.AccessibilityNodeInfo info){
                 super.onInitializeAccessibilityNodeInfo(v,info);
                 info.setClassName(Switch.class.getName());
-                info.setCheckable(true);info.setChecked(scene.srOverlay);
+                info.setCheckable(true);info.setChecked(scene.photoObjects);
             }
         });
         action(modelButton,()->{
-            scene.overlay(!scene.srOverlay);
-            preferences.edit().putBoolean("photoOverlay",scene.srOverlay).apply();
+            scene.showPhotoObjects(!scene.photoObjects);
+            preferences.edit().putBoolean("photoOverlay",scene.photoObjects).apply();
             updateOverlay();
         });
         GlassPanel dock=new GlassPanel(m,dp(37),true);
@@ -206,7 +206,7 @@ final class GlassUi {
         battery=metric("电池温度");
         section("读数说明");
         paragraph("应用 CPU 按进程可用的全部核心折算，每秒更新。PSS 包含本进程的独占内存和按比例分摊的共享内存。内存和温度约每 3 秒更新。");
-        paragraph("顶部优先显示 SoC 温度，其次是 CPU 最高温、电池温度或系统温控。温控等级由 Android 提供。无法读取的传感器不参与估算。");
+        paragraph("顶部优先显示 SoC 温度，其次是 CPU 最高温、电池温度或系统温控。温控等级由 Android 提供，仅供查看。WorldSR 不再按温度减慢或暂停深度计算。无法读取的传感器不参与估算。");
         updateDetails();
         dialog.setOnDismissListener(d->{
             if(d==dialog){
@@ -250,16 +250,16 @@ final class GlassUi {
         else if(i==2)camera();else settings();
     }
     private void updateOverlay(){
-        boolean on=scene.srOverlay;
+        boolean on=scene.photoObjects;
         modelButton.setSelected(on);
-        modelButton.setContentDescription("实景叠加 SR 模型");
+        modelButton.setContentDescription("实景显示物体模型，保留人物和地板");
         modelFace.setBackground(on?pill(0xe2d3eaff,20):null);
         modelIcon.symbol=on?7:8;
         modelIcon.color=on?BLUE:SECONDARY;modelIcon.invalidate();
         modelLabel.setTextColor(modelIcon.color);
     }
     void refresh(){
-        modelButton.setVisibility(scene.photoMode()?View.VISIBLE:View.GONE);
+        modelButton.setVisibility(scene.photoMode()&&!scene.reviewing()?View.VISIBLE:View.GONE);
         updateOverlay();
         modeRow.setVisibility(m.dualMode||m.fusionMode||scene.raw||scene.demo&&!scene.reviewing()?View.GONE:View.VISIBLE);
         modes[0].setText(scene.reviewing()?"返回实拍":"SR");

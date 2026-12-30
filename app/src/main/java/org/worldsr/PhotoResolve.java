@@ -3,9 +3,9 @@ package org.worldsr;
 import static android.opengl.GLES20.*;
 import java.nio.*;
 
-/** Final, display-only cleanup for the unobstructed photo view. Render colour
- * and linear eye depth together (zero alpha means no observation). An SR
- * overlay needs the original depth buffer and bypasses this pass. */
+/** Repair the measured photo before drawing any SR geometry. Alpha stores
+ * eye depth during repair only. The original depth attachment remains intact
+ * for the floor, walker and optional models drawn over the repaired colour. */
 final class PhotoResolve {
     private final int[] framebuffer=new int[2],depth=new int[1],texture=new int[2];
     private int width,height,program,position,pixel;
@@ -103,21 +103,30 @@ final class PhotoResolve {
         glUniform2f(pixel,dx,dy);
         glDrawArrays(GL_TRIANGLE_STRIP,0,4);
     }
-    void finish(int screenW,int screenH){
+    private void bindQuad(){
         glDisable(GL_DEPTH_TEST);
         glUseProgram(program);
         glActiveTexture(GL_TEXTURE0);
         glEnableVertexAttribArray(position);
         glVertexAttribPointer(position,2,GL_FLOAT,false,0,quad);
+    }
+    void repair(){
+        bindQuad();
         glBindFramebuffer(GL_FRAMEBUFFER,framebuffer[1]);
         glClear(GL_COLOR_BUFFER_BIT);
         pass(0,1f/width,0);
         glBindFramebuffer(GL_FRAMEBUFFER,framebuffer[0]);
         glClear(GL_COLOR_BUFFER_BIT);
         pass(1,0,1f/height);
-        glBindFramebuffer(GL_FRAMEBUFFER,0);
-        glViewport(0,0,screenW,screenH);
+        // Leave framebuffer 0 of the pair bound. Clear colour only above,
+        // so the next geometry pass depth-tests against the measured surface.
+        glDisableVertexAttribArray(position);
+        glBindTexture(GL_TEXTURE_2D,0);
+        glEnable(GL_DEPTH_TEST);
         glClearColor(.963f,.973f,.985f,1);
+    }
+    void present(){
+        bindQuad();
         // The vertical pass writes opaque covered samples and transparent
         // black elsewhere. Linear upsampling therefore uses premultiplied RGB.
         glEnable(GL_BLEND);

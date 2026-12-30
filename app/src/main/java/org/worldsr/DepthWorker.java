@@ -16,7 +16,7 @@ import org.tensorflow.lite.Interpreter;
 final class DepthWorker {
     interface Listener {void result(DepthCamera camera,DepthMap.State state,String label,String info);}
     private final Context app;
-    private final PowerManager power;
+    private static final long MIN_INTERVAL_MS=180;
     private final Listener listener;
     private final ExecutorService worker=Executors.newSingleThreadExecutor();
     private DepthMap map;
@@ -29,7 +29,7 @@ final class DepthWorker {
     private volatile long next;
     private long previous;
     DepthWorker(Context context,Listener listener){
-        app=context.getApplicationContext();power=app.getSystemService(PowerManager.class);this.listener=listener;
+        app=context.getApplicationContext();this.listener=listener;
     }
     private static ByteBuffer buffer(int bytes){return ByteBuffer.allocateDirect(bytes).order(ByteOrder.nativeOrder());}
     private Interpreter open()throws IOException{
@@ -48,14 +48,8 @@ final class DepthWorker {
         List<Target> masks=new ArrayList<>(boxes);
         worker.execute(()->{
             long start=SystemClock.elapsedRealtime();
-            int thermal=0;
             try{
-                thermal=power.getCurrentThermalStatus();
                 android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_BACKGROUND);
-                if(thermal>=PowerManager.THERMAL_STATUS_SEVERE){
-                    listener.result(camera,null,"温度高 · 暂停深度","温控等级 "+thermal+" · 冷却后自动恢复");
-                    return;
-                }
                 if(engine==null)engine=open();
                 if(map==null)map=new DepthMap();
                 byte[] rgba=DepthMap.prepare(rgb,camera,input.asFloatBuffer());
@@ -74,7 +68,7 @@ final class DepthWorker {
                 String details="MiDaS 256 × 256  ·  CPU 双线程\n推理 "+(end-begin)+" ms  ·  建图 "+(done-end)+
                         " ms\n取帧至建图 "+(done-capture)+" ms  ·  "+rate+"\n"+fit+"\n"+
                         "立面校正 "+map.planePoints+" 点  ·  视角复用 "+map.alignedPoints+" 点\n"+
-                        state.points+" 点  ·  "+state.faces+" 面  ·  温控等级 "+thermal;
+                        state.points+" 点  ·  "+state.faces+" 面";
                 if(state.scale!=null&&state.scale.hits>0){
                     int filled=0,rejected=0;
                     for(DepthMap.Surface patch:state.patches){
@@ -91,13 +85,9 @@ final class DepthWorker {
                 Log.e("WorldSR","Depth disabled",e);
                 listener.result(camera,DepthMap.State.EMPTY,"深度不可用 · 回退 SR",e.getClass().getSimpleName());
             }finally{
-                long now=SystemClock.elapsedRealtime();
-                long gap=thermal>=PowerManager.THERMAL_STATUS_SEVERE?2000:
-                        thermal>=PowerManager.THERMAL_STATUS_MODERATE?600:180;
-                // The camera already samples only on recognition frames.
-                // Avoid another 25% wait on long inferences when cool.
-                long rest=thermal>=PowerManager.THERMAL_STATUS_LIGHT?Math.min(300,(now-start)/4):0;
-                next=Math.max(start+gap,now+rest);
+                // Keep the normal sampling cadence. A slow inference needs
+                // no extra rest and there is never a backlog of stale frames.
+                next=Math.max(start+MIN_INTERVAL_MS,SystemClock.elapsedRealtime());
                 busy=false;
             }
         });

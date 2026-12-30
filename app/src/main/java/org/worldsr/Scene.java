@@ -49,17 +49,20 @@ final class Scene extends View {
         if(demo||motion!=null)render(true);
         else {redrawSpace();invalidate();}
     }
-    boolean srOverlay;
+    boolean photoObjects;
     boolean photoMode(){
         return style==2&&!dual&&!raw&&(!demo||reviewing())&&!((Main)getContext()).fusionMode;
     }
-    void overlay(boolean enabled){
-        srOverlay=enabled;
+    void showPhotoObjects(boolean enabled){
+        photoObjects=enabled;
         labelsHit.clear();
         redrawSpace();invalidate();
     }
+    private Target.Models models(){
+        return Target.Models.select(photoMode(),photoObjects);
+    }
     private void redrawSpace(){
-        space.show(targets,path,view,walls,showMesh?mesh:WireMap.Mesh.EMPTY,map,map.renderStyle(style),photoMode()&&!srOverlay);
+        space.show(targets,path,view,walls,showMesh?mesh:WireMap.Mesh.EMPTY,map,map.renderStyle(style),models());
     }
     Bitmap second,lastShown;
     int layer,frames,shown;
@@ -327,12 +330,13 @@ final class Scene extends View {
     }
     void labels(Canvas c){
         labelsHit.clear();
+        Target.Models visible=models();
         List<RectF> occupied=new ArrayList<>();
         float selfX=view.camera.right(view.actor.x,view.actor.z);
         float selfZ=view.camera.forward(view.actor.x,view.actor.z);
         for(int i=targets.size()-1;i>=0;i--){
             Target t=targets.get(i);
-            if(t.z<=.05f)continue;
+            if(t.z<=.05f||!visible.draws(t.id,false))continue;
             float h=t.baseY+SpaceView.modelHeight(t.id);
             float x=195+height*view.zoom*t.x/view.depth(h,t.z);
             float y=height*view.screenY(h,t.z)-13;
@@ -381,7 +385,7 @@ final class Scene extends View {
         if(raw)c.drawColor(0xfff6f8fa);
         boolean dense=reviewing()||!raw&&style!=0&&!demo&&fusionInfo.isEmpty()&&!navigation.isEmpty();
         if(!raw){
-            if(space.unavailable||((!photoMode()||srOverlay)&&(!dense||map.points==0)))labels(c);else labelsHit.clear();
+            if(space.unavailable||!dense||map.points==0)labels(c);else labelsHit.clear();
             if(!showLoad&&dense&&map.points>0)panel(c,13,12,246,72,18);
             if(oriented && !demo)radar(c);
             if(!demo&&!navigation.isEmpty()){
