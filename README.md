@@ -1,10 +1,26 @@
-# WorldSR 1.1.0
+# WorldSR 1.1.1
 
 面向 Android 手机的第三人称场景感知实验。Apache-2.0 开源。蓝色人物代表持机者，网格上显示物体与行走轨迹。仅申请相机权限，全程本地推理，默认只在内存建图。主动保存后会在应用私有目录保留一份带纹理的实景。
 
-**[下载 WorldSR-v1.1.0.apk](https://raw.githubusercontent.com/Lin873/WorldSR/downloads/WorldSR-v1.1.0.apk)** · [SHA-256](https://raw.githubusercontent.com/Lin873/WorldSR/downloads/WorldSR-v1.1.0.apk.sha256)
+**[下载 WorldSR-v1.1.1.apk](https://raw.githubusercontent.com/Lin873/WorldSR/downloads/WorldSR-v1.1.1.apk)** · [SHA-256](https://raw.githubusercontent.com/Lin873/WorldSR/downloads/WorldSR-v1.1.1.apk.sha256)
 
-与 v1.0.1 同测试签名，可覆盖安装。Android 10 以上 ARM64。无需 ARCore，仅申请相机权限。
+与 v1.1.0 同测试签名，可覆盖安装。Android 10 以上 ARM64。无需 ARCore，仅申请相机权限。
+
+### v1.1.1 · 负载仪表
+
+右上角显示温度、WorldSR 的 CPU 占用和内存。点仪表打开「运行负载」，查看最近约 60 秒的应用 CPU 曲线、整机 CPU 总负载、可用和总内存，以及系统温控等级。空间、识别、双摄和离线回看都能使用。
+
+<p>
+<img src="docs/gauge-111.png" width="36%" alt="演示场景右上角的负载仪表"/>
+<img src="docs/load-111.png" width="40%" alt="运行负载详情和应用 CPU 曲线"/>
+</p>
+
+以上为 Android 14 离线界面预览，数值来自模拟数据。实际可用的传感器取决于手机和系统版本。
+
+- **温度来源**　优先显示系统允许读取的 SoC 温度。没有可用读数时依次显示 CPU 最高温、电池温度或系统温控，标题随来源变化。详情单列每种来源。系统温控反映 Android 的限热等级，电池温度无法换算为芯片温度。
+- **CPU 口径**　每秒用应用进程消耗的 CPU 时间除以采样时长和可用核心数。例如 8 核中持续占满 1 核约为 12.5%。首个采样间隔结束前显示「—」。整机 CPU 总负载需要系统允许读取 CPU 统计，否则显示「不可读」。
+- **内存口径**　应用内存采用 PSS，包含独占内存和按比例分摊的共享内存。单位按十进制 MB、GB 显示。内存和温度约每 3 秒刷新一次。
+- **开关**　在「设置 → 显示 → 负载仪表」开关。双摄实验使用「相机 → 负载仪表」。切到后台或关闭仪表会停止采样并清空曲线。仅在本机内存保留最近的读数，无新增权限。
 
 ### v1.1.0 · 减少同一物体的多层重影
 
@@ -57,7 +73,7 @@
 | 空间 | SR、彩色点云、实景、第三人称地图、轨迹、候选立面、三维边线与局部面、物体和桌面高度。点左上数据卡查看定位诊断 |
 | 识别 | 当前画面的检测框与置信度。单摄可显示青色结构线，双目融合可对照校正前后的估距 |
 | 相机 | 超广角优先、默认后摄、双目融合、双摄实验、镜头标定 |
-| 设置 | 实景保存与回看、镜头离地高度、物体方向、结构线与三维轮廓显示、定位诊断、演示和手动重置 |
+| 设置 | 实景保存与回看、镜头离地高度、物体方向、结构线与三维轮廓显示、负载仪表、定位诊断、演示和手动重置 |
 
 双摄实验中底栏切为「双路、深度、点云、相机」，点「相机」可改分辨率、采集策略或退出双摄。切换空间与识别视图保留当前地图。
 
@@ -176,7 +192,7 @@ v0.2.0 针对首版的抖动、漏检闪烁、俯仰不自然和估距偏差进�
 建议在平地上距椅子约 2.5 米处保持镜头高度不变，先静止，再慢慢俯拍并回正。让椅脚完整入镜，观察编号、图标和前向距离。短暂遮挡时图标应变淡，较长遮挡后移除。「识别」保留原始检测结果，便于和三维视图对照。
 
 1. 在系统的「关于手机」中查看 Android 版本。安装条件是 Android 10（API 29）及以上、ARM64 和后摄。系统品牌版本号与 Android API 级别不同。无需 Google Play 服务或 ARCore。
-2. 打开 WorldSR-v1.1.0.apk，按系统提示安装。仅对可信的安装来源授权。测试包使用临时签名，后续如签名变化需卸载旧版后安装。
+2. 打开 WorldSR-v1.1.1.apk，按系统提示安装。仅对可信的安装来源授权。测试包使用临时签名，后续如签名变化需卸载旧版后安装。
 3. 竖持手机并允许相机权限。对准光线充足的椅子或站立的人，尽量让目标完整入镜。SR 画面底部的 ms 包括图像转换、推理和目标平滑。
 4. 点击「识别」核对后摄方向、类别、置信度。点击「空间」查看对应位置。目标从画面左侧移动到右侧时，图标也应向右移动。靠近目标时估算距离通常减小。
 5. 点击「设置 → 演示场景」会关闭后摄并显示固定示例。点击「设置 → 返回实拍」恢复相机。若权限被永久拒绝，在系统应用设置中允许相机，再点击「设置 → 手动重置」。
@@ -201,12 +217,13 @@ Android Studio 打开根目录，安装 JDK 17、Android SDK 35 和 Build Tools 
 ```sh
 ./gradlew :app:assembleDebug
 adb install -r app/build/outputs/apk/debug/app-debug.apk
-javac -encoding UTF-8 -d build/check app/src/main/java/org/worldsr/{Target,Tracker,Supports,Pose,Motion,Viewpoint,ImuBuffer,Navigation,Tracking,Stillness,DepthCamera,DepthScale,DepthPlanes,DepthReferences,SurfelMap,DepthMap,Snapshot,WireMap,Panels,SampleRoom,Structure,Boundaries,FrameStats,Latest,LensChoice,RangeFusion}.java tests/{WalkingTest,RoomTest,GeometryTest,DepthTest,SurfaceTest,SurfelTest,FusionTest,LensChoiceTest,ProjectionTest,LatestTest}.java
+javac -encoding UTF-8 -d build/check app/src/main/java/org/worldsr/{Target,Tracker,Supports,Pose,Motion,Viewpoint,ImuBuffer,Navigation,Tracking,Stillness,DepthCamera,DepthScale,DepthPlanes,DepthReferences,SurfelMap,DepthMap,Snapshot,WireMap,Panels,SampleRoom,Structure,Boundaries,FrameStats,LoadStats,Latest,LensChoice,RangeFusion}.java tests/{WalkingTest,RoomTest,GeometryTest,DepthTest,SurfaceTest,SurfelTest,LoadStatsTest,FusionTest,LensChoiceTest,ProjectionTest,LatestTest}.java
 java -ea -cp build/check org.worldsr.RoomTest
 java -ea -cp build/check org.worldsr.GeometryTest
 java -ea -cp build/check org.worldsr.DepthTest
 java -ea -cp build/check org.worldsr.SurfaceTest
 java -ea -cp build/check org.worldsr.SurfelTest
+java -ea -cp build/check org.worldsr.LoadStatsTest
 java -ea -cp build/check org.worldsr.ProjectionTest
 java -ea -cp build/check org.worldsr.WalkingTest
 java -ea -cp build/check org.worldsr.LatestTest

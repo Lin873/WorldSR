@@ -15,13 +15,18 @@ final class GlassPanel extends FrameLayout {
     private final ImageView backdrop;
     private final int radius;
     private final boolean dock;
+    private final int refreshMs;
     private boolean busy;
     private Bitmap spare;
     private int limit=Integer.MAX_VALUE;
     private final Handler main=new Handler(Looper.getMainLooper());
 
     GlassPanel(Main host,int radius,boolean dock){
+        this(host,radius,dock,180);
+    }
+    GlassPanel(Main host,int radius,boolean dock,int refreshMs){
         super(host);
+        this.refreshMs=refreshMs;
         this.host=host;this.radius=radius;this.dock=dock;
         setElevation(radius*.23f);
         setClipToOutline(true);
@@ -73,7 +78,7 @@ final class GlassPanel extends FrameLayout {
     private final Runnable copy=new Runnable(){
         @Override public void run(){
             if(!isAttachedToWindow())return;
-            if(dock)postDelayed(this,180);
+            if(dock)postDelayed(this,refreshMs);
             if(busy||!host.resumed||!isShown()||Build.VERSION.SDK_INT<31||getWidth()==0)return;
             if(host.scene.raw||host.dualMode){
                 backdrop.setImageDrawable(null);return;

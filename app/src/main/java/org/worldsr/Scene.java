@@ -12,7 +12,7 @@ final class Scene extends View {
     int generation,dockInset;
     float[] segments;
     long rebasedUntil;
-    boolean demo,arrows,dual,showMesh;
+    boolean demo,arrows,dual,showMesh,showLoad;
     private WireMap.Mesh mesh=WireMap.Mesh.EMPTY;
     void toggleMesh(){
         showMesh=!showMesh;
@@ -96,7 +96,7 @@ final class Scene extends View {
     }
     void dualPanel(Canvas c){
         c.drawColor(0xfff6f8fa);
-        text(c,layer==0?"双路预览":layer==1?"双目深度":"俯视点云",18,34,22,ink,false);
+        text(c,layer==0?"双路预览":layer==1?"双目深度":"俯视点云",18,showLoad?38:34,22,ink,false);
         if(input==null){
             text(c,status,195,height/2,14,muted,true);return;
         }
@@ -112,14 +112,16 @@ final class Scene extends View {
         String before=primaryStamp>0 && received>=primaryStamp?pre+"":"—";
         String timing=(bounded?"低延迟":"连续")+"  ·  取帧前 "+before+" ms  ·  应用 "+Math.max(0,(draw-received)/1000000)+" ms";
         String latency=primaryStamp>0&&draw>=primaryStamp?" · "+ms+" ms":"";
-        text(c,"主画面 "+shown+" FPS"+latency,288,32,12,muted,true);
+        if(showLoad)text(c,shown+" FPS"+latency,19,60,12,muted,false);
+        else text(c,"主画面 "+shown+" FPS"+latency,288,32,12,muted,true);
+        float offset=showLoad?28:0;
         String[] info=status.split("[|]");
-        text(c,info[0]+"     /     "+info[1],195,60,13,blue,true);
-        text(c,timing,195,80,12,muted,true);
-        float side=(height-170)/2;
+        text(c,info[0]+"     /     "+info[1],195,60+offset,13,blue,true);
+        text(c,timing,195,80+offset,12,muted,true);
+        float side=(height-170-offset)/2;
         for(int i=0;i<2;i++){
             Bitmap frame=i==0?input:second;
-            float mid=95+side/2+i*(side+10);
+            float mid=95+offset+side/2+i*(side+10);
             if(frame==null){text(c,"暂无深度数据",195,mid,14,muted,true);continue;}
             float ratio=Math.min(368f/frame.getWidth(),side/frame.getHeight());
             float w=frame.getWidth()*ratio/2,h=frame.getHeight()*ratio/2;
@@ -371,7 +373,7 @@ final class Scene extends View {
         boolean dense=reviewing()||!raw&&style!=0&&!demo&&fusionInfo.isEmpty()&&!navigation.isEmpty();
         if(!raw){
             if(!dense||map.points==0||space.unavailable)labels(c);else labelsHit.clear();
-            if(dense&&map.points>0)panel(c,13,12,246,72,18);
+            if(!showLoad&&dense&&map.points>0)panel(c,13,12,246,72,18);
             if(oriented && !demo)radar(c);
             if(!demo&&!navigation.isEmpty()){
                 panel(c,16,76,282,146,19);
@@ -411,15 +413,30 @@ final class Scene extends View {
             }
             c.restore();
         }
-        p.setFakeBoldText(true);
-        text(c,"WorldSR",22,42,26,ink,false);p.setFakeBoldText(false);
-        String viewName=raw?"相机识别":oriented?"第三人称 · 空间定位":"第三人称 · 短时跟踪";
-        text(c,reviewing()?"本机实景  /  相机已关闭":demo?"演示场景":viewName+(lens.isEmpty()?"":"  /  "+lens),23,66,13,muted,false);
-        panel(c,273,19,372,54,18);
-        p.setColor(demo?0xffff9e30:blue);c.drawCircle(290,36,4,p);
         int live=0;
         for(Target t:targets)if(t.opacity==1)live++;
-        text(c,reviewing()?"已保存":live+" 个目标",303,41,14,ink,false);
+        if(showLoad){
+            panel(c,16,12,146,68,18);
+            p.setFakeBoldText(true);text(c,"WorldSR",25,37,18,ink,false);p.setFakeBoldText(false);
+            if(!reviewing()){
+                p.setColor(demo?0xfffef0d8:0xffe2f0ff);
+                c.drawRoundRect(98,20,140,40,10,10,p);
+                text(c,live+" 目标",119,34,10.5f,demo?0xff8d4c00:0xff075fc5,true);
+            }
+            String mode=raw?"识别":oriented?"空间":"跟踪";
+            String label=reviewing()?"本机实景 · 已保存":demo?"演示 · 相机已关闭":
+                    mode+(lens.isEmpty()?"":" · "+lens);
+            p.setTextSize(12);
+            text(c,label,26,56,Math.min(12,12*112/Math.max(1,p.measureText(label))),muted,false);
+        }else{
+            p.setFakeBoldText(true);
+            text(c,"WorldSR",22,42,26,ink,false);p.setFakeBoldText(false);
+            String viewName=raw?"相机识别":oriented?"第三人称 · 空间定位":"第三人称 · 短时跟踪";
+            text(c,reviewing()?"本机实景  /  相机已关闭":demo?"演示场景":viewName+(lens.isEmpty()?"":"  /  "+lens),23,66,13,muted,false);
+            panel(c,273,19,372,54,18);
+            p.setColor(demo?0xffff9e30:blue);c.drawCircle(290,36,4,p);
+            text(c,reviewing()?"已保存":live+" 个目标",303,41,14,ink,false);
+        }
         if(raw&&targets.isEmpty() && status.endsWith("ms"))text(c,"请将后摄对准人、椅子或沙发",195,165,15,muted,true);
         if(!fusionInfo.isEmpty()){
             p.setColor(0xf0ffffff);

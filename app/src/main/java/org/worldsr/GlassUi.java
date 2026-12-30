@@ -16,7 +16,13 @@ final class GlassUi {
     private final Scene scene;
     private final LinearLayout[] tabs=new LinearLayout[4];
     private final View highlight;
-    private final GlassPanel styles;
+    private final GlassPanel styles,gaugePanel;
+    private final LoadGauge gauge;
+    private final LoadMonitor monitor;
+    private final int[] history=new int[60];
+    private LoadStats stats=LoadStats.WAITING;
+    private LoadGauge.Trend trend;
+    private TextView appCpu,appRam,deviceCpu,deviceRam,thermal,soc,processor,battery;
     private final TextView[] modes=new TextView[3];
     private final TextView[] names=new TextView[4];
     private final Glyph[] icons=new Glyph[4];
@@ -51,14 +57,21 @@ final class GlassUi {
         m=activity;scene=m.scene;
         preferences=m.getPreferences(Context.MODE_PRIVATE);
         scene.style=Math.max(0,Math.min(2,preferences.getInt("spaceStyle",2)));
+        scene.showLoad=preferences.getBoolean("showLoad",true);
+        gaugePanel=new GlassPanel(m,dp(18),true,1000);
+        gauge=new LoadGauge(m);
+        gaugePanel.addView(gauge,MATCH_PARENT,MATCH_PARENT);
+        action(gaugePanel,this::loadDetails);
+        FrameLayout.LayoutParams meter=new FrameLayout.LayoutParams(dp(222),dp(56),Gravity.TOP|Gravity.RIGHT);
+        meter.rightMargin=dp(16);meter.topMargin=dp(12);
+        stack.addView(gaugePanel,meter);
+        monitor=new LoadMonitor(m,this::readings);
+        readings(LoadStats.WAITING);
+        monitor();
         styles=new GlassPanel(m,dp(24),true);
         FrameLayout.LayoutParams layout=new FrameLayout.LayoutParams(dp(249),dp(48),Gravity.TOP|Gravity.CENTER_HORIZONTAL);
         layout.topMargin=dp(160);
         stack.addView(styles,layout);
-        stack.addOnLayoutChangeListener((v,x,y,r,b,ox,oy,or,ob)->{
-            int margin=Math.round((r-x)*.4f);
-            if(layout.topMargin!=margin){layout.topMargin=margin;styles.setLayoutParams(layout);}
-        });
         LinearLayout options=layout(false);
         options.setPadding(dp(4),dp(4),dp(4),dp(4));
         String[] labels={"SR","点云","实景"};
@@ -103,6 +116,84 @@ final class GlassUi {
         }
         bar.addOnLayoutChangeListener((v,x,y,r,b,ox,oy,or,ob)->move(false));
         refresh();
+    }
+    // Scene draws against a 390-unit canvas. Align both overlays before
+    // the first measure, including a resize or a change in display density.
+    void fit(int width){
+        float unit=width/390f;
+        FrameLayout.LayoutParams meter=(FrameLayout.LayoutParams)gaugePanel.getLayoutParams();
+        meter.width=Math.round(222*unit);
+        meter.height=Math.max(dp(48),Math.round(56*unit));
+        meter.rightMargin=Math.round(16*unit);
+        meter.topMargin=Math.max(0,Math.round(68*unit)-meter.height);
+        ((FrameLayout.LayoutParams)styles.getLayoutParams()).topMargin=Math.round(width*.4f);
+    }
+    void monitor(){
+        gaugePanel.setVisibility(scene.showLoad?View.VISIBLE:View.GONE);
+        monitor.running(m.resumed&&scene.showLoad);
+    }
+    private void readings(LoadStats sample){
+        stats=sample;
+        if(sample==LoadStats.WAITING)java.util.Arrays.fill(history,-1);
+        else{
+            System.arraycopy(history,1,history,0,history.length-1);
+            history[history.length-1]=stats.cpu;
+        }
+        gaugePanel.setContentDescription(gauge.update(stats));
+        updateDetails();
+    }
+    private TextView metric(String label){
+        LinearLayout r=cell();
+        r.setMinimumHeight(dp(46));
+        r.addView(text(label,15,INK,false),new LinearLayout.LayoutParams(0,WRAP_CONTENT,1));
+        TextView value=text("",15,BLUE,true);
+        value.setGravity(Gravity.END);value.setMaxWidth(dp(162));
+        r.addView(value,WRAP_CONTENT,WRAP_CONTENT);
+        return value;
+    }
+    private void loadDetails(){
+        sheet("运行负载");
+        section("WorldSR  ·  最近约 60 秒");
+        appCpu=metric("应用 CPU");
+        trend=new LoadGauge.Trend(m,history);
+        LinearLayout.LayoutParams chart=new LinearLayout.LayoutParams(MATCH_PARENT,dp(84));
+        chart.setMargins(dp(16),0,dp(14),dp(10));
+        group.addView(trend,chart);
+        appRam=metric("应用内存  ·  PSS");
+        section("整机");
+        deviceCpu=metric("CPU 总负载");
+        deviceRam=metric("可用 / 总内存");
+        section("温度与温控");
+        thermal=metric("系统温控");
+        soc=metric("SoC 温度");
+        processor=metric("CPU 最高温");
+        battery=metric("电池温度");
+        section("读数说明");
+        paragraph("应用 CPU 按进程可用的全部核心折算，每秒更新。PSS 包含本进程的独占内存和按比例分摊的共享内存。内存和温度约每 3 秒更新。");
+        paragraph("顶部优先显示 SoC 温度，其次是 CPU 最高温、电池温度或系统温控。温控等级由 Android 提供。无法读取的传感器不参与估算。");
+        updateDetails();
+        dialog.setOnDismissListener(d->{
+            if(d==dialog){
+                trend=null;
+                appCpu=appRam=deviceCpu=deviceRam=thermal=soc=processor=battery=null;
+            }
+        });
+    }
+    private String sensor(float t){
+        return Float.isFinite(t)?LoadStats.temperature(t):stats==LoadStats.WAITING?"—":"不可读";
+    }
+    private void updateDetails(){
+        if(trend==null)return;
+        trend.invalidate();
+        appCpu.setText(stats.cores>0?stats.cores+" 核  ·  "+LoadStats.percent(stats.cpu):"—");
+        appRam.setText(LoadStats.memory(stats.pssKb*1024));
+        deviceCpu.setText(stats.systemCpu<0&&stats.cpu>=0?"不可读":LoadStats.percent(stats.systemCpu));
+        deviceRam.setText(stats.total>0?LoadStats.memory(stats.available)+" / "+LoadStats.memory(stats.total):"—");
+        thermal.setText(stats.status());
+        thermal.setTextColor(stats.level>=3?0xffbf352d:stats.level>=1?0xffa15300:BLUE);
+        soc.setText(sensor(stats.soc));
+        processor.setText(sensor(stats.processor));
+        battery.setText(sensor(stats.battery));
     }
     private void move(boolean animate){
         View selected=tabs[m.dualMode?m.layer:scene.raw?1:0];
@@ -280,6 +371,7 @@ final class GlassUi {
         sheet("相机");
         if(m.dualMode){
             section("双摄实验");
+            loadSwitch();
             row("输出分辨率","点按切换画质",m.high?"高清  ›":"流畅  ›",()->{m.high=!m.high;m.switchMode(true);});
             row("采集策略","低延迟优先获取最新画面",m.limited?"低延迟  ›":"连续  ›",()->{m.limited=!m.limited;m.switchMode(true);});
             row("退出双摄","恢复单摄空间定位",null,()->m.switchMode(false));
@@ -303,6 +395,12 @@ final class GlassUi {
         section("设备信息");
         row("镜头标定","查看后置相机公开的参数",null,this::calibration);
     }
+    private void loadSwitch(){
+        toggle("负载仪表","在顶部显示温度、应用 CPU 和内存",scene.showLoad,"showLoad",()->{
+            scene.showLoad=!scene.showLoad;
+            monitor();
+        });
+    }
     private void settings(){
         sheet("设置");
         boolean canSave=!scene.demo&&!scene.raw&&scene.style!=0;
@@ -316,6 +414,7 @@ final class GlassUi {
             }
             if(scene.reviewing()){
                 row("返回实拍","重新启动后置相机",null,m::demo);
+                section("显示");loadSwitch();
                 return;
             }
         }
@@ -342,6 +441,7 @@ final class GlassUi {
         toggle("物体方向","点 SR 的物体标签旋转 45°",scene.arrows,"arrows",()->scene.arrows=!scene.arrows);
         toggle("结构线","在单摄识别页标出检测到的长线",scene.showLines,"showLines",()->scene.showLines=!scene.showLines);
         toggle("三维轮廓","在 SR 中显示估算的边线和局部面",scene.showMesh,"showMesh",scene::toggleMesh);
+        loadSwitch();
         section("定位与测试");
         if(!scene.demo&&!m.fusionMode)row("定位诊断","坐标、传感器、直线和恢复记录",null,this::diagnostics);
         row(scene.demo?"返回实拍":"演示场景",scene.demo?"重新打开相机":"关闭相机，预览柜体、台阶与桌面",null,m::demo);

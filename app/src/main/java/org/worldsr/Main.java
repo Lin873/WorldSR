@@ -104,7 +104,12 @@ public class Main extends Activity {
         lensCm=getPreferences(MODE_PRIVATE).getInt("lensCm",130);
         space=new SpaceView(this);
         scene=new Scene(this,space);
-        FrameLayout stack=new FrameLayout(this);
+        FrameLayout stack=new FrameLayout(this){
+            @Override protected void onMeasure(int w,int h){
+                if(ui!=null)ui.fit(MeasureSpec.getSize(w));
+                super.onMeasure(w,h);
+            }
+        };
         stack.addView(space);
         stack.addView(scene);
         root.addView(stack,new LinearLayout.LayoutParams(-1,0,1));
@@ -115,8 +120,8 @@ public class Main extends Activity {
         ui=new GlassUi(this,stack);
         setContentView(root);
     }
-    @Override protected void onResume(){super.onResume();space.onResume();resumed=true;start();}
-    @Override protected void onPause(){resumed=false;stop();space.onPause();super.onPause();}
+    @Override protected void onResume(){super.onResume();space.onResume();resumed=true;ui.monitor();start();}
+    @Override protected void onPause(){resumed=false;ui.monitor();stop();space.onPause();super.onPause();}
     @Override public void onRequestPermissionsResult(int code,String[] permissions,int[] grants){
         super.onRequestPermissionsResult(code,permissions,grants);
         if(resumed)start();
