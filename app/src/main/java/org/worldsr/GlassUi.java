@@ -104,7 +104,7 @@ final class GlassUi {
         modelFace.setGravity(Gravity.CENTER);
         modelIcon=new Glyph();modelIcon.symbol=7;
         modelFace.addView(modelIcon,dp(19),dp(19));
-        modelLabel=text("物体模型",12,INK,true);
+        modelLabel=text("模型叠加",12,INK,true);
         modelLabel.setPadding(dp(4),0,0,0);modelLabel.setMaxLines(1);
         modelLabel.setAutoSizeTextTypeUniformWithConfiguration(9,12,1,android.util.TypedValue.COMPLEX_UNIT_SP);
         modelFace.addView(modelLabel,WRAP_CONTENT,WRAP_CONTENT);
@@ -252,7 +252,7 @@ final class GlassUi {
     private void updateOverlay(){
         boolean on=scene.photoObjects;
         modelButton.setSelected(on);
-        modelButton.setContentDescription("实景显示物体模型，保留人物和地板");
+        modelButton.setContentDescription("叠加识别到的行人和物体模型，始终保留自己的小人和地板");
         modelFace.setBackground(on?pill(0xe2d3eaff,20):null);
         modelIcon.symbol=on?7:8;
         modelIcon.color=on?BLUE:SECONDARY;modelIcon.invalidate();

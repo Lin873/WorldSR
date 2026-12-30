@@ -13,6 +13,7 @@ final class SurfelMap {
     static final int LIMIT=49152, CHARTS=12;
     private static final int GRID=113*113, CAPACITY=LIMIT+GRID+1;
     private static final int HOLD=-1;
+    private static final int SINGLE_AGE=18, STABLE_AGE=150, MIN_CHART_POINTS=32;
 
     // Stable indices instead of per-frame Java objects. Slot zero means empty.
     private final float[] x=new float[CAPACITY],y=new float[CAPACITY],z=new float[CAPACITY];
@@ -34,6 +35,10 @@ final class SurfelMap {
     private final ArrayDeque<Chart> charts=new ArrayDeque<>();
     private final float[] uvz=new float[3];
     int matched,conflicts,confirmed,added,stable;
+    // Lifetime totals for this local map. Rebinding a matched point to
+    // a newer texture is not a deletion. A new origin starts fresh counters.
+    long expiredPoints,capacityPoints,fragmentPoints,replacedPoints;
+    int integrations(){return serial;}
     int size(){return used-freeCount;}
 
     private static final class Chart {
@@ -53,6 +58,7 @@ final class SurfelMap {
         Arrays.fill(pending,0);
         charts.clear();
         used=freeCount=serial=stable=0;
+        expiredPoints=capacityPoints=fragmentPoints=replacedPoints=0;
     }
 
     private void unbind(int id){
@@ -72,7 +78,9 @@ final class SurfelMap {
         for(int id=1;id<=used;id++){
             if(owner[id]==null)continue;
             // Age in successful integrations only. Tracking pauses never age the map.
-            if(serial-last[id]>(seen[id]<2?18:150)){remove(id);continue;}
+            if(serial-last[id]>(seen[id]<2?SINGLE_AGE:STABLE_AGE)){
+                expiredPoints++;remove(id);continue;
+            }
             if(!view.project(x[id],y[id],z[id],uvz))continue;
             int i=Math.min(h-1,(int)(uvz[1]*h))*w+Math.min(w-1,(int)(uvz[0]*w));
             projected[id]=uvz[2];link[id]=head[i];head[i]=id;
@@ -286,13 +294,15 @@ final class SurfelMap {
     private void prune(){
         for(Iterator<Chart> it=charts.iterator();it.hasNext();){
             Chart chart=it.next();
-            if(chart.live<32){
+            if(chart.live<MIN_CHART_POINTS){
+                fragmentPoints+=chart.live;
                 for(int id:chart.ids)if(id!=0)remove(id);
                 it.remove();
             }
         }
         while(size()>LIMIT||charts.size()>CHARTS){
             Chart oldest=charts.removeLast();
+            capacityPoints+=oldest.live;
             for(int id:oldest.ids)if(id!=0)remove(id);
         }
     }
@@ -321,7 +331,7 @@ final class SurfelMap {
         for(int i=0;i<d.length;i++){
             if(choice[i]==HOLD)continue;
             for(int id=head[i];id!=0;id=link[id]){
-                if(id!=choice[i]&&id!=behind[i])remove(id);
+                if(id!=choice[i]&&id!=behind[i]){replacedPoints++;remove(id);}
             }
             bind(current,i,d[i],rays,sample(rgba,rays,i),footprint);
         }

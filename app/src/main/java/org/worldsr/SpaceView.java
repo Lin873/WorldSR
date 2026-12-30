@@ -380,7 +380,7 @@ final class SpaceView extends GLSurfaceView implements GLSurfaceView.Renderer {
         data.clear();
         if(target==0)sky();
         // Both settings share the same projection, measured depth and floor.
-        // Only the detector's non-person meshes depend on the photo switch.
+        // The photo switch covers all detections, never the local walker.
         floor();
         flush(GL_TRIANGLES);
         if(!show)boundaries(current.walls);

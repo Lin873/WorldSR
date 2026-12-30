@@ -18,10 +18,10 @@ public class ProjectionTest {
     public static void main(String[] args){
         assert Target.names.length==90 && Target.names[61].equals("椅子");
         // The same switch must work during warmup, after a surface is
-        // available, and when a new map is pending. People are independent.
+        // available, and when a new map is pending. The local walker is separate from detections.
         for(boolean mapped:new boolean[]{false,true}){
             for(int i=0;i<Target.names.length;i++){
-                assert Target.Models.select(true,false).draws(i,mapped)==(i==0);
+                assert !Target.Models.select(true,false).draws(i,mapped);
                 assert Target.Models.select(true,true).draws(i,mapped);
                 for(boolean preference:new boolean[]{false,true})
                     assert Target.Models.select(false,preference).draws(i,mapped)==(!mapped||i==0);

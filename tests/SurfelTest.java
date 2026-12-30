@@ -67,7 +67,49 @@ public class SurfelTest {
         System.out.printf("Screen %d mm, 63 rays: multi=%d missing=%d max delta=%d mm%n",reference,multi,miss,max);
         assert multi==0&&miss<=3&&max<50;
     }
+    // Observe parallel, non-overlapping surfaces. Repeating exactly the
+    // same view should rebind points without counting them as discarded.
+    private static void observe(SurfelMap pool,int wall,int samples){
+        DepthCamera view=new DepthCamera(640,480,0,130,0,K,home.at(4*wall,0),null,null,0);
+        int w=DepthMap.columns(view.spanU),h=DepthMap.columns(view.spanV);
+        float[] depth=new float[w*h],rays=new float[w*h*5];
+        for(int i=0;i<samples;i++){
+            double u=(i%w+.5)/w,v=(i/w+.5)/h;
+            WireMap.V ray=view.ray(u,v);
+            rays[5*i]=(float)ray.x;rays[5*i+1]=(float)ray.y;rays[5*i+2]=(float)ray.z;
+            rays[5*i+3]=(float)u;rays[5*i+4]=(float)v;
+            depth[i]=1;
+        }
+        pool.integrate(view,depth,rays,new byte[256*256*4],w,h,new boolean[w*h]);
+    }
+    private static long removals(SurfelMap pool){
+        return pool.expiredPoints+pool.capacityPoints+pool.fragmentPoints+pool.replacedPoints;
+    }
+    private static void retention(){
+        SurfelMap pool=new SurfelMap();
+        for(int hits=1;hits<=2;hits++){
+            pool.clear();
+            for(int i=0;i<hits;i++)observe(pool,0,113);
+            for(int i=0;i<(hits==1?18:150);i++)observe(pool,1,113);
+            assert pool.size()==226&&pool.expiredPoints==0&&pool.replacedPoints==0;
+            observe(pool,1,113);
+            assert pool.size()==113&&pool.expiredPoints==113;
+            assert pool.capacityPoints==0&&pool.fragmentPoints==0;
+        }
+        pool.clear();
+        observe(pool,0,31);
+        assert pool.size()==0&&pool.fragmentPoints==31;
+        for(int i=0;i<13;i++)observe(pool,i,32);
+        assert pool.size()==12*32&&pool.capacityPoints==32;
+        pool.clear();
+        assert pool.integrations()==0&&pool.fragmentPoints==0&&pool.capacityPoints==0;
+        for(int i=0;i<6;i++)observe(pool,i,113*85);
+        assert pool.size()==5*113*85&&pool.capacityPoints==113*85;
+        assert pool.expiredPoints==0;
+        System.out.println("Retention: expiry at 19/151, small chart, 13th chart and point budget OK");
+    }
     public static void main(String[] args){
+        retention();
         for(double[] measurements:new double[][]{{1,.84,.68},{.68,.84,1},{1,1,1}}){
             DepthMap map=new DepthMap();
             DepthMap.State state=null;
@@ -100,9 +142,13 @@ public class SurfelTest {
         assert centre(first).equals(Collections.singleton(1000));
         assert centre(near).size()==2; // previously published immutable snapshot
 
+        long totalAdded=map.surfels.size(),removed=removals(map.surfels);
         // Continuous turning exercises chart eviction and recycled identifiers.
         for(int i=0;i<65;i++){
+            int frames=map.surfels.integrations();
             DepthMap.State next=sample(map,i*13,1,215);
+            if(frames!=map.surfels.integrations())totalAdded+=map.surfels.added;
+            assert next.points==totalAdded-(removals(map.surfels)-removed);
             assert next.points==map.surfels.size();
             assert next.points>5000&&next.points<=SurfelMap.LIMIT;
             assert next.patches.size()<=SurfelMap.CHARTS;

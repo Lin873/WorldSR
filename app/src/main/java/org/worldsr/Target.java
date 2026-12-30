@@ -5,12 +5,12 @@ final class Target {
     // Applies only to detector targets. The camera, avatar and ground never
     // belong to this list. AUTO preserves the SR and point-cloud policies.
     enum Models {
-        AUTO, PEOPLE_ONLY, ALL;
+        AUTO, NONE, ALL;
         static Models select(boolean photo,boolean objects){
-            return !photo?AUTO:objects?ALL:PEOPLE_ONLY;
+            return !photo?AUTO:objects?ALL:NONE;
         }
         boolean draws(int category,boolean mapped){
-            return category==0||this==ALL||(this==AUTO&&!mapped);
+            return this==ALL||(this==AUTO&&(!mapped||category==0));
         }
     }
 
