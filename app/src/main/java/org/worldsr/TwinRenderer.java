@@ -7,7 +7,7 @@ import java.util.*;
 /** GL-thread only. Indexed triangles and point sprites share the same
  * calibrated vertices, perspective-correct UVs and depth buffer as SR. */
 final class TwinRenderer {
-    private final int program,pos,uv,eye,projection,lens,tangentU,tangentV,repair;
+    private final int program,pos,uv,eye,projection,lens,tangentU,tangentV,repair,overhead;
     private final Map<byte[],Slot> uploaded=new IdentityHashMap<>();
     private final ByteBuffer scratch=ByteBuffer.allocateDirect(113*113*SurfaceRepair.STRIDE*4).order(ByteOrder.nativeOrder());
     private static final class Slot {
@@ -49,7 +49,8 @@ final class TwinRenderer {
         glAttachShader(program,compile(GL_FRAGMENT_SHADER,
                 "precision mediump float; varying mediump vec2 v,section;varying mediump float eyeDepth;uniform sampler2D image;"+
                 "uniform mediump float repair;varying mediump vec4 ellipse;"+
-                "void main(){if(section.x<-.55 && section.y>.18)discard;"+
+                "uniform mediump float overhead;"+
+                "void main(){if(overhead>.5 ? section.y>2.15 : (section.x<-.55 && section.y>.18))discard;"+
                 "if(repair>.5){vec2 q=(gl_PointCoord-.5)*vec2(2.,-2.);"+
                 "vec2 local=vec2(dot(q,ellipse.xy),dot(q,ellipse.zw));if(dot(local,local)>1.)discard;}"+
                 "gl_FragColor=vec4(texture2D(image,v).rgb,eyeDepth);}"));
@@ -59,6 +60,7 @@ final class TwinRenderer {
         pos=glGetAttribLocation(program,"a");uv=glGetAttribLocation(program,"tex");
         tangentU=glGetAttribLocation(program,"tu");tangentV=glGetAttribLocation(program,"tv");
         repair=glGetUniformLocation(program,"repair");
+        overhead=glGetUniformLocation(program,"overhead");
         eye=glGetUniformLocation(program,"eye");projection=glGetUniformLocation(program,"projection");
         lens=glGetUniformLocation(program,"lens");
     }
@@ -104,9 +106,10 @@ final class TwinRenderer {
         if(state.patches.isEmpty()||style==0)return;
         Pose camera=view.camera;
         glUseProgram(program);
+        glUniform1f(overhead,view.overview?1:0);
         glUniform4f(eye,camera.x,camera.z,camera.cos,camera.sin);
         glUniform4f(projection,view.cos,view.sin,2*view.zoom*aspect,2*view.zoom);
-        glUniform4f(lens,Viewpoint.DISTANCE,1-2*Viewpoint.PIVOT,.019f*height*view.zoom,resolve?1:0);
+        glUniform4f(lens,view.distance,1-2*view.pivot,.019f*height*view.zoom,resolve?1:0);
         glUniform1f(repair,0);
         glEnableVertexAttribArray(pos);glEnableVertexAttribArray(uv);
         glActiveTexture(GL_TEXTURE0);

@@ -22,7 +22,7 @@ final class Scene extends View {
     boolean reviewing(){return saved!=null;}
     Snapshot capture(){
         if(demo||raw||style==0||map.points==0||map.scale!=null&&map.scale.hits==0)return null;
-        return new Snapshot(map,view.actor,space.zoom);
+        return new Snapshot(map,map.correction.pose(view.actor),space.zoom);
     }
     void review(Snapshot room){
         saved=room;
@@ -34,6 +34,11 @@ final class Scene extends View {
     private String depthStatus="正在准备深度";
     String depthInfo="";
     private float orbitYaw,orbitPitch,scale=1;
+    boolean overview;
+    void toggleOverview(){
+        overview=!overview;
+        orbitYaw=orbitPitch=0;scale=1;orbit();
+    }
     void reconstructed(DepthMap.State state,String label,String info){
         if(state!=null)map=state;
         depthStatus=label;depthInfo=info;
@@ -45,6 +50,7 @@ final class Scene extends View {
         if(!raw)redrawSpace();
     }
     void style(int next){
+        if(next==0&&overview){overview=false;orbitYaw=orbitPitch=0;scale=1;}
         style=next;
         if(demo||motion!=null)render(true);
         else {redrawSpace();invalidate();}
@@ -185,7 +191,7 @@ final class Scene extends View {
                 return true;
             }
             @Override public boolean onDoubleTap(MotionEvent e){
-                orbitYaw=orbitPitch=0;scale=1;orbit();return true;
+                overview=false;orbitYaw=orbitPitch=0;scale=1;orbit();return true;
             }
             @Override public boolean onSingleTapConfirmed(MotionEvent e){return tap(e);}
         });
@@ -244,7 +250,8 @@ final class Scene extends View {
         if(!demo&&!scheduled){scheduled=true;postOnAnimation(animate);}
         Viewpoint base=saved!=null?new Viewpoint(saved.actor,saved.actor,space.zoom,0):demo?new Viewpoint(Pose.HOME,Pose.HOME,space.zoom,0):
                 follow.tick(now,position,motion.live(now),space.zoom);
-        Viewpoint next=base.orbit(orbitYaw,orbitPitch,scale,style!=0&&map.points>0?1.75f:0);
+        Viewpoint next=overview&&style!=0?base.overhead(orbitYaw-map.correction.yaw,orbitPitch,scale):
+                base.orbit(orbitYaw,orbitPitch,scale,style!=0&&map.points>0?1.75f:0);
         if(!fresh&&Math.abs(next.camera.yaw-view.camera.yaw)<.0015f&&
                 Math.abs(next.camera.pitch-view.camera.pitch)<.0015f&&
                 Math.abs(next.actor.yaw-view.actor.yaw)<.002f&&
@@ -264,7 +271,7 @@ final class Scene extends View {
         path=Collections.emptyList();position=Pose.HOME;navigation="";walls=Collections.emptyList();active=false;
         follow=new Viewpoint.Follow();oriented=false;
         view=new Viewpoint(Pose.HOME,Pose.HOME,SpaceView.F,0);
-        orbitYaw=orbitPitch=0;scale=1;
+        overview=false;orbitYaw=orbitPitch=0;scale=1;
         motion=null;forgetDepth();
         input=second=null;labelsHit.clear();invalidate();
     }
@@ -468,7 +475,7 @@ final class Scene extends View {
         text(c,readout,195,bottom-38,12.5f,ink,true);
         if(dense){
             panel(c,66,bottom-27,324,bottom-2,12);
-            text(c,"拖动环视   ·   双指缩放   ·   双击回正",195,bottom-10,11.5f,muted,true);
+            text(c,overview?"房间总览   ·   双指缩放   ·   双击返回":"拖动环视   ·   双指缩放   ·   双击回正",195,bottom-10,11.5f,muted,true);
             return;
         }
         text(c,raw&&!fusionInfo.isEmpty()?"绿色框  ·  单目 → 融合后的前向距离":arrows&&!raw?"点标签转 45°  ·  蓝色为运动估计，灰色为参考":demo?"结构示例  ·  相机已关闭":raw?(showLines&&segments!=null?"青色长线 "+segments.length/4+" 条   ·   蓝框为识别结果":"本地识别  /  置信度 ≥ 42%"):!fusionInfo.isEmpty()?"双目测距  ·  仅转向，暂停位移":active?(showMesh&&mesh.edges.isEmpty()?"对准边缘缓慢横移，积累不同视角":showMesh?"三维边 "+mesh.edges.size()+" 条   ·   局部面 "+mesh.faces.size()+" 片   ·   每格 1 米":"每格 1 米  ·  青色为候选立面  ·  淡色为记忆"):"对准有纹理的场景，缓慢横移  ·  点左上卡片看诊断",195,bottom-10,11.5f,muted,true);

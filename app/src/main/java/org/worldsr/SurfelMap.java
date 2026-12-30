@@ -37,14 +37,15 @@ final class SurfelMap {
     int matched,conflicts,confirmed,added,stable;
     // Lifetime totals for this local map. Rebinding a matched point to
     // a newer texture is not a deletion. A new origin starts fresh counters.
-    long expiredPoints,capacityPoints,fragmentPoints,replacedPoints;
+    long expiredPoints,capacityPoints,fragmentPoints,replacedPoints,archivedPoints;
     int integrations(){return serial;}
     int size(){return used-freeCount;}
 
     private static final class Chart {
         final int[] ids;
-        final DepthCamera view;
-        final byte[] rgba;
+        final BitSet verified=new BitSet();
+        DepthCamera view;
+        byte[] rgba;
         int live;
         boolean dirty=true;
         DepthMap.Surface draw;
@@ -58,7 +59,21 @@ final class SurfelMap {
         Arrays.fill(pending,0);
         charts.clear();
         used=freeCount=serial=stable=0;
-        expiredPoints=capacityPoints=fragmentPoints=replacedPoints=0;
+        expiredPoints=capacityPoints=fragmentPoints=replacedPoints=archivedPoints=0;
+    }
+
+    // Rebase only the rolling detail. Published geometry and fixed room
+    // references must not move. New texture identities invalidate GL slots.
+    void rebase(RoomLoop.Transform t){
+        for(Chart c:charts){
+            c.view=c.view.mapped(t);c.draw=null;c.rgba=c.rgba.clone();c.dirty=true;
+        }
+        for(int i=1;i<=used;i++)if(owner[i]!=null){
+            float a=x[i],b=z[i],u=nx[i],v=nz[i];
+            x[i]=(float)t.x(a,b);z[i]=(float)t.z(a,b);
+            nx[i]=t.c*u+t.s*v;nz[i]=t.c*v-t.s*u;
+            pending[i]=0;
+        }
     }
 
     private void unbind(int id){
@@ -262,6 +277,7 @@ final class SurfelMap {
         radius[id]=Math.max(.004f,d*footprint);
         last[id]=serial;slot[id]=i;owner[id]=current;
         current.ids[i]=id;current.live++;
+        if(seen[id]>=2&&trusted[i])current.verified.set(i);
     }
 
     private DepthMap.Surface extract(Chart chart){
@@ -279,7 +295,7 @@ final class SurfelMap {
             int id=chart.ids[i];
             if(id==0)continue;
             keep[i]=true;
-            if(seen[id]>=2)stable.set(i);
+            if(chart.verified.get(i))stable.set(i);
             if(chart.draw!=null)continue;
             d[i]=(float)((x[id]-eye.x)*f.x+(y[id]-eye.y)*f.y+(z[id]-eye.z)*f.z);
             vertices[i*5]=x[id];vertices[i*5+1]=Math.abs(y[id])<.07f?.008f:y[id];
@@ -291,6 +307,11 @@ final class SurfelMap {
         return chart.draw;
     }
 
+    private double priority(Chart c,V eye){
+        int stable=0;
+        for(int id:c.ids)if(id!=0&&seen[id]>=2)stable++;
+        return (c.live+stable*1.5)/(1+c.view.lens.eye.distance(eye));
+    }
     private void prune(){
         for(Iterator<Chart> it=charts.iterator();it.hasNext();){
             Chart chart=it.next();
@@ -301,13 +322,22 @@ final class SurfelMap {
             }
         }
         while(size()>LIMIT||charts.size()>CHARTS){
-            Chart oldest=charts.removeLast();
-            capacityPoints+=oldest.live;
-            for(int id:oldest.ids)if(id!=0)remove(id);
+            Chart recent=charts.getFirst(),victim=charts.getLast();
+            double score=priority(victim,recent.view.lens.eye);
+            for(Chart other:charts){
+                if(other==recent||other==victim)continue;
+                double s=priority(other,recent.view.lens.eye);
+                if(s<score){victim=other;score=s;}
+            }
+            charts.remove(victim);capacityPoints+=victim.live;
+            for(int id:victim.ids)if(id!=0)remove(id);
         }
     }
 
     List<DepthMap.Surface> integrate(DepthCamera view,float[] d,float[] rays,byte[] rgba,int w,int h,boolean[] supported){
+        return integrate(view,d,rays,rgba,w,h,supported,null);
+    }
+    List<DepthMap.Surface> integrate(DepthCamera view,float[] d,float[] rays,byte[] rgba,int w,int h,boolean[] supported,RoomMap room){
         serial++;added=matched=conflicts=confirmed=0;
         project(view,w,h);
         normals(d,rays,w);
@@ -334,6 +364,16 @@ final class SurfelMap {
                 if(id!=choice[i]&&id!=behind[i]){replacedPoints++;remove(id);}
             }
             bind(current,i,d[i],rays,sample(rgba,rays,i),footprint);
+        }
+        // Hand off measured out-of-view detail to its intact keyframe.
+        // Retaining sparse strips of stale UVs here would punch holes in it.
+        if(room!=null&&room.size()>0){
+            for(int id=1;id<=used;id++){
+                if(owner[id]==null||owner[id]==current)continue;
+                if(room.owned(x[id],y[id],z[id],color[id],null)){
+                    remove(id);archivedPoints++;
+                }
+            }
         }
         charts.addFirst(current);
         prune();

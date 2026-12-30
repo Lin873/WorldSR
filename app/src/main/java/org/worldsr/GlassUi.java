@@ -460,6 +460,8 @@ final class GlassUi {
         boolean canReview=m.storage.exists()&&(!scene.demo||scene.reviewing());
         if(!m.fusionMode&&!m.dualMode&&(canSave||canReview)){
             section("实景  ·  仅本机");
+            if(canSave||scene.reviewing())row(scene.overview?"返回跟随视角":"房间总览",
+                    scene.overview?"恢复默认的第三人称视角":"从上方查看四周，双击返回",null,scene::toggleOverview);
             if(canSave)row("保存当前实景","仅保存已校准的地图，保留一份",null,m.storage::save);
             if(canReview){
                 if(!scene.reviewing())row("离线回看","关闭相机，查看已保存的三维表面",null,m.storage::open);

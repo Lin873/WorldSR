@@ -1,10 +1,20 @@
-# WorldSR 1.1.4
+# WorldSR 1.2.0
 
 面向 Android 手机的第三人称场景感知实验。Apache-2.0 开源。蓝色人物代表持机者，网格上显示物体与行走轨迹。仅申请相机权限，全程本地推理，默认只在内存建图。主动保存后会在应用私有目录保留一份带纹理的实景。
 
-**[下载 WorldSR-v1.1.4.apk](https://raw.githubusercontent.com/Lin873/WorldSR/downloads/WorldSR-v1.1.4.apk)** · [SHA-256](https://raw.githubusercontent.com/Lin873/WorldSR/downloads/WorldSR-v1.1.4.apk.sha256)
+**[下载 WorldSR-v1.2.0.apk](https://raw.githubusercontent.com/Lin873/WorldSR/downloads/WorldSR-v1.2.0.apk)** · [SHA-256](https://raw.githubusercontent.com/Lin873/WorldSR/downloads/WorldSR-v1.2.0.apk.sha256)
 
-与 v1.1.3 同测试签名，可覆盖安装。Android 10 以上 ARM64。无需 ARCore，仅申请相机权限。
+与 v1.1.4 同测试签名，可覆盖安装。Android 10 以上 ARM64。无需 ARCore，仅申请相机权限。
+
+### v1.2.0 · 转身后保留已扫过的墙
+
+**先看房间总览**　在「空间 → 实景」或「点云」里，先让相机看到有纹理、距离不同的物体，等距离校准后再扫第一面墙。转身后点「设置 → 房间总览」查看四周，双指缩放，双击返回第三人称。跟随视角会裁掉挡在镜头和小人之间的后墙。总览能显示这些区域，隐藏 2.15 米以上的表面。
+
+**两层地图**　近景保留最近的细节。反复观测到的稳定表面会连同纹理进入房间层，转身后可以继续显示。房间层在同一定位原点内没有固定过期时间，上限为 24 个关键视角、131,072 个点。容量不足时按覆盖、平面、距离及最近看到的时间选择保留内容。点左上定位卡片可以查看房间层、平面和回环统计。
+
+**回到原处**　当旧视角中的纹理和三维位置连续两次吻合时，程序会尝试校正实景和点云的水平位置及朝向。白墙、重复瓷砖和镜面可能无法匹配。切换镜头、修改镜头高度或跟踪重建新原点后会重新建图。手动保存可以离线查看。
+
+在 2.5 米见方的模拟房间里，每转 3° 融合一次，转过 90° 后第一面墙中央区域的三角面覆盖率由 v1.1.4 的 18.4% 提升到 100%。实验使用精确位姿与深度，只衡量地图保留。[查看转身回放、适用范围和实机检查方法](docs/room-120.md)
 
 ### v1.1.4 · 隐藏其他行人，查看地图保留情况
 
@@ -17,7 +27,7 @@
 
 左图关闭，右图开启。使用同一张室内地图，在 OpenGL ES 离屏渲染结果上预览 Android 14 控件。椅子、行人和仪表读数为测试输入。离线快照没有单独的识别物体数据，回看时保留小人和地板，省略开关。
 
-**扫描时旧墙去了哪里**　实景保存的是有容量上限的局部地图。点击左上定位卡片，在「实景与点云」查看当前地图的累计融合次数、表面点和纹理占用、累计移除的点数。v1.1.4 沿用原来的保留规则。[查看保留时间、转身实验和诊断说明](docs/retention.md)。
+**扫描时旧墙去了哪里**　v1.1.4 的实景使用有容量上限的局部地图。点击左上定位卡片，在「实景与点云」查看当前地图的累计融合次数、表面点和纹理占用、累计移除的点数。v1.1.4 沿用原来的保留规则。[查看保留时间、转身实验和诊断说明](docs/retention.md)。
 
 ### v1.1.3 · 深度调度
 
@@ -70,7 +80,7 @@
 
 | 视图 | 适合观察 | 运算方式 |
 | --- | --- | --- |
-| SR | 蓝色人物、行走轨迹、类别模型、候选立面与轮廓 | 暂停新深度推理，保留当前局部实景 |
+| SR | 蓝色人物、行走轨迹、类别模型、候选立面与轮廓 | 暂停新深度推理，保留当前实景 |
 | 点云 | 物体间空隙、远近关系、缺测区域 | 根据深度反投影，按原画面着色 |
 | 实景 | 柜门、桌面、楼梯等实际可见表面 | 对相邻采样点构建带纹理的三角面，跳过深度突变处 |
 
@@ -78,7 +88,7 @@
 
 **保存与回看**　在点云或实景模式下，进入「设置 → 保存当前实景」，确认后写入一份本机快照，覆盖前需再次确认。「设置 → 离线回看」关闭相机，可以拖动、缩放或切换点云。点「返回实拍」重新启动定位。保存的纹理可能包含隐私信息，可在设置里删除。没有自动保存、云同步或跨会话重定位。
 
-**估计范围**　局部地图最多保留 49,152 个表面点和 12 张纹理。转出视野较久或超出容量的区域会逐渐被淘汰。动态物体用检测框排除，漏检可能留下残影。遮挡、玻璃、反光、远处和细小物体会出现孔洞、弯曲或错位。没有生成从未拍到的背面。请勿用于测量、避障或楼梯导航。
+**估计范围**　近景最多保留 49,152 个表面点和 12 张纹理。房间层另有 131,072 个点和 24 个视角的预算，阻止旧墙随近景纹理轮换立即消失。动态物体用检测框排除，漏检可能留下残影。遮挡、玻璃、反光、远处和细小物体会出现孔洞、弯曲或错位。没有生成从未拍到的背面。请勿用于测量、避障或楼梯导航。
 
 **实现**　MiDaS v2.1 Small 以 256×256 的 RGB 输入预测相对逆深度。用同一曝光时刻的 XRSLAM 地标拟合逆深度的比例和偏移，过滤异常值并做局部校正。校准失败时不累积新数据。将每个表面点的位置、法向、覆盖范围、颜色和观测权重保存在世界坐标系下，沿新视角的射线估计旧表面的深度，再融合新观测。点云和网格共用几何与纹理。原 SR 物体距离仍由类别、姿态和地面约束估算。两条渲染路径共享定位和世界坐标。
 
@@ -217,7 +227,7 @@ v0.2.0 针对首版的抖动、漏检闪烁、俯仰不自然和估距偏差进�
 建议在平地上距椅子约 2.5 米处保持镜头高度不变，先静止，再慢慢俯拍并回正。让椅脚完整入镜，观察编号、图标和前向距离。短暂遮挡时图标应变淡，较长遮挡后移除。「识别」保留原始检测结果，便于和三维视图对照。
 
 1. 在系统的「关于手机」中查看 Android 版本。安装条件是 Android 10（API 29）及以上、ARM64 和后摄。系统品牌版本号与 Android API 级别不同。无需 Google Play 服务或 ARCore。
-2. 打开 WorldSR-v1.1.4.apk，按系统提示安装。仅对可信的安装来源授权。测试包使用临时签名，后续如签名变化需卸载旧版后安装。
+2. 打开 WorldSR-v1.2.0.apk，按系统提示安装。仅对可信的安装来源授权。测试包使用临时签名，后续如签名变化需卸载旧版后安装。
 3. 竖持手机并允许相机权限。对准光线充足的椅子或站立的人，尽量让目标完整入镜。SR 画面底部的 ms 包括图像转换、推理和目标平滑。
 4. 点击「识别」核对后摄方向、类别、置信度。点击「空间」查看对应位置。目标从画面左侧移动到右侧时，图标也应向右移动。靠近目标时估算距离通常减小。
 5. 点击「设置 → 演示场景」会关闭后摄并显示固定示例。点击「设置 → 返回实拍」恢复相机。若权限被永久拒绝，在系统应用设置中允许相机，再点击「设置 → 手动重置」。
@@ -242,12 +252,14 @@ Android Studio 打开根目录，安装 JDK 17、Android SDK 35 和 Build Tools 
 ```sh
 ./gradlew :app:assembleDebug
 adb install -r app/build/outputs/apk/debug/app-debug.apk
-javac -encoding UTF-8 -d build/check app/src/main/java/org/worldsr/{Target,Tracker,Supports,Pose,Motion,Viewpoint,ImuBuffer,Navigation,Tracking,Stillness,DepthCamera,DepthScale,DepthPlanes,DepthReferences,SurfelMap,SurfaceRepair,DepthMap,Snapshot,WireMap,Panels,SampleRoom,Structure,Boundaries,FrameStats,LoadStats,Latest,LensChoice,RangeFusion}.java tests/{WalkingTest,RoomTest,GeometryTest,DepthTest,SurfaceTest,SurfelTest,SurfaceQualityTest,LoadStatsTest,FusionTest,LensChoiceTest,ProjectionTest,LatestTest}.java
+javac -encoding UTF-8 -d build/check app/src/main/java/org/worldsr/{Target,Tracker,Supports,Pose,Motion,Viewpoint,ImuBuffer,Navigation,Tracking,Stillness,DepthCamera,DepthScale,DepthPlanes,DepthReferences,SurfelMap,RoomMap,RoomLoop,RoomPlanes,SurfaceRepair,DepthMap,Snapshot,WireMap,Panels,SampleRoom,Structure,Boundaries,FrameStats,LoadStats,Latest,LensChoice,RangeFusion}.java tests/{WalkingTest,RoomTest,GeometryTest,DepthTest,SurfaceTest,SurfelTest,RoomTurnTest,RoomLoopTest,SurfaceQualityTest,LoadStatsTest,FusionTest,LensChoiceTest,ProjectionTest,LatestTest}.java
 java -ea -cp build/check org.worldsr.RoomTest
 java -ea -cp build/check org.worldsr.GeometryTest
 java -ea -cp build/check org.worldsr.DepthTest
 java -ea -cp build/check org.worldsr.SurfaceTest
 java -ea -cp build/check org.worldsr.SurfelTest
+java -ea -cp build/check org.worldsr.RoomTurnTest
+java -ea -cp build/check org.worldsr.RoomLoopTest
 java -ea -cp build/check org.worldsr.SurfaceQualityTest
 java -ea -cp build/check org.worldsr.LoadStatsTest
 java -ea -cp build/check org.worldsr.ProjectionTest

@@ -38,6 +38,16 @@ final class DepthCamera {
             landmarks=new V[0];
         }
     }
+    // The tracker keeps its own coordinate system. Only downstream
+    // surface fusion and rendering consume a loop-corrected camera.
+    private DepthCamera(DepthCamera src,RoomLoop.Transform t){
+        width=src.width;height=src.height;angle=src.angle;cm=src.cm;generation=src.generation;
+        spanU=src.spanU;spanV=src.spanV;
+        Camera a=src.lens;
+        lens=new Camera(t.point(a.eye),t.axis(a.right),t.axis(a.forward),a.k);
+        landmarks=new V[0];walls=Collections.emptyList();
+    }
+    DepthCamera mapped(RoomLoop.Transform t){return t==RoomLoop.Transform.ID?this:new DepthCamera(this,t);}
     float squareU(float u){return .5f+(u-.5f)*spanU;}
     float squareV(float v){return .5f+(v-.5f)*spanV;}
 

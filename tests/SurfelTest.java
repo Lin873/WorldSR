@@ -83,7 +83,7 @@ public class SurfelTest {
         pool.integrate(view,depth,rays,new byte[256*256*4],w,h,new boolean[w*h]);
     }
     private static long removals(SurfelMap pool){
-        return pool.expiredPoints+pool.capacityPoints+pool.fragmentPoints+pool.replacedPoints;
+        return pool.expiredPoints+pool.capacityPoints+pool.fragmentPoints+pool.replacedPoints+pool.archivedPoints;
     }
     private static void retention(){
         SurfelMap pool=new SurfelMap();
@@ -116,7 +116,7 @@ public class SurfelTest {
             for(int i=0;i<3;i++){
                 state=sample(map,(i-1)*4,measurements[i],215);
                 assert state.scale!=null&&state.scale.hits>60;
-                assert state.points==map.surfels.size();
+                assert state.localPoints==map.surfels.size();
                 assert centre(state).size()==1;
             }
             verifyScreen(state,(int)(1000*measurements[0]));
@@ -148,10 +148,11 @@ public class SurfelTest {
             int frames=map.surfels.integrations();
             DepthMap.State next=sample(map,i*13,1,215);
             if(frames!=map.surfels.integrations())totalAdded+=map.surfels.added;
-            assert next.points==totalAdded-(removals(map.surfels)-removed);
-            assert next.points==map.surfels.size();
-            assert next.points>5000&&next.points<=SurfelMap.LIMIT;
-            assert next.patches.size()<=SurfelMap.CHARTS;
+            assert next.localPoints==totalAdded-(removals(map.surfels)-removed);
+            assert next.localPoints==map.surfels.size();
+            assert next.points>5000&&next.localPoints<=SurfelMap.LIMIT;
+            assert next.localCount<=SurfelMap.CHARTS;
+            assert next.points==next.localPoints+map.room.visible&&next.patches.size()<=DepthMap.LIMIT;
         }
         System.out.println("Occlusion, map bounds and snapshot isolation OK");
     }

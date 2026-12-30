@@ -19,12 +19,14 @@ jobs:
       - name: Check version and projection
         run: |
           [[ "$GITHUB_REF_NAME" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
-          javac -encoding UTF-8 -d build/check app/src/main/java/org/worldsr/{Target,Tracker,Supports,Pose,Motion,Viewpoint,ImuBuffer,Navigation,Tracking,Stillness,DepthCamera,DepthScale,DepthPlanes,DepthReferences,SurfelMap,SurfaceRepair,DepthMap,Snapshot,WireMap,Panels,SampleRoom,Structure,Boundaries,FrameStats,LoadStats,Latest,LensChoice,RangeFusion}.java tests/{WalkingTest,RoomTest,GeometryTest,DepthTest,SurfaceTest,SurfelTest,SurfaceQualityTest,LoadStatsTest,FusionTest,LensChoiceTest,ProjectionTest,LatestTest}.java
+          javac -encoding UTF-8 -d build/check app/src/main/java/org/worldsr/{Target,Tracker,Supports,Pose,Motion,Viewpoint,ImuBuffer,Navigation,Tracking,Stillness,DepthCamera,DepthScale,DepthPlanes,DepthReferences,SurfelMap,RoomMap,RoomLoop,RoomPlanes,SurfaceRepair,DepthMap,Snapshot,WireMap,Panels,SampleRoom,Structure,Boundaries,FrameStats,LoadStats,Latest,LensChoice,RangeFusion}.java tests/{WalkingTest,RoomTest,GeometryTest,DepthTest,SurfaceTest,SurfelTest,RoomTurnTest,RoomLoopTest,SurfaceQualityTest,LoadStatsTest,FusionTest,LensChoiceTest,ProjectionTest,LatestTest}.java
           java -ea -cp build/check org.worldsr.RoomTest
           java -ea -cp build/check org.worldsr.GeometryTest
           java -ea -cp build/check org.worldsr.DepthTest
           java -ea -cp build/check org.worldsr.SurfaceTest
           java -ea -cp build/check org.worldsr.SurfelTest
+          java -ea -cp build/check org.worldsr.RoomTurnTest
+          java -ea -cp build/check org.worldsr.RoomLoopTest
           java -ea -cp build/check org.worldsr.SurfaceQualityTest
           java -ea -cp build/check org.worldsr.LoadStatsTest
           java -ea -cp build/check org.worldsr.ProjectionTest

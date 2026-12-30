@@ -112,14 +112,17 @@ public class DepthTest {
             DepthMap.State repeat=map.update(shot(0,130,0),depth,color,empty);
             assert repeat.patches.size()==1&&repeat.points==one.points;
         }
+        assert map.room.size()==1;
+        int saved=map.room.points;
         DepthMap.State lost=map.update(start,depth,color,empty);
+        assert map.room.points==saved&&map.room.serial==11;
         assert lost.scale==null&&lost.points==one.points;
         assert map.surfels.integrations()==11; // uncalibrated preview and hold do not age the map
         DepthMap.State turned=map.update(shot(0,130,Math.PI/2),depth,color,empty);
         stored(turned);
         assert turned.patches.size()==2&&turned.points>one.points;
         assert map.update(shot(1,130,Math.PI/2),depth,color,empty).patches.size()==1;
-        assert map.surfels.integrations()==1;
+        assert map.surfels.integrations()==1&&map.room.size()==0;
         assert map.update(shot(1,160,0),depth,color,empty).patches.size()==1;
         Target person=new Target(0,.3f,.3f,.6f,.6f,.9f,.7f);
         DepthMap.State masked=new DepthMap().update(shot(0,130,0),depth,color,Collections.singletonList(person));

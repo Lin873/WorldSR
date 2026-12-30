@@ -101,7 +101,7 @@ final class SpaceView extends GLSurfaceView implements GLSurfaceView.Renderer {
         x=rx;
         float d=view.depth(y,z+oz);
         data.put(2*view.zoom*aspect*(x+ox))
-            .put((1-2*Viewpoint.PIVOT)*d+2*view.zoom*view.up(y,z+oz)).put(d);
+            .put((1-2*view.pivot)*d+2*view.zoom*view.up(y,z+oz)).put(d);
         data.put(.963f+(shade*(color>>16)/255-.963f)*fade);
         data.put(.973f+(shade*((color>>8)&255)/255-.973f)*fade);
         data.put(.985f+(shade*(color&255)/255-.985f)*fade);
@@ -218,7 +218,7 @@ final class SpaceView extends GLSurfaceView implements GLSurfaceView.Renderer {
         data.put(.96f-.095f*shade).put(.975f-.05f*shade).put(.995f);
     }
     private void sky(){
-        float horizon=1-2*Viewpoint.PIVOT+2*view.zoom*view.sin/view.cos;
+        float horizon=1-2*view.pivot+2*view.zoom*view.sin/view.cos;
         if(horizon>=1.34f)return;
         if(horizon>1){
             float shade=(1.34f-horizon)/.34f;
@@ -273,13 +273,13 @@ final class SpaceView extends GLSurfaceView implements GLSurfaceView.Renderer {
         float k=.84f;
         box(k*x,k*y,k*z,k*w,k*h,k*l,color);
     }
-    private void walker(List<Pose> path){
+    private void walker(List<Pose> path,RoomLoop.Transform correction){
         Pose eye=view.camera,actor=view.actor;
         cosine=1;sine=0;
         ox=eye.right(0,0);oz=eye.forward(0,0);fade=1;
         ring(.27f,.048f,0x678eae);
         for(int i=0;i<path.size();i++){
-            Pose step=path.get(i);
+            Pose step=correction.pose(path.get(i));
             ox=eye.right(step.x,step.z);oz=eye.forward(step.x,step.z);
             fade=.27f+.62f*(i+1)/path.size();
             box(0,.005f,0,.105f,.008f,.105f,0x2383d2);
@@ -358,6 +358,10 @@ final class SpaceView extends GLSurfaceView implements GLSurfaceView.Renderer {
     public void onDrawFrame(GL10 unused){
         Frame current=frame;
         view=current.view;
+        RoomLoop.Transform correction=current.style==0?RoomLoop.Transform.ID:current.map.correction;
+        if(correction!=RoomLoop.Transform.ID){
+            view=new Viewpoint(correction.pose(view.camera),correction.pose(view.actor),view.zoom,view.stridePhase,view.overview);
+        }
         glClear(GL_COLOR_BUFFER_BIT|GL_DEPTH_BUFFER_BIT);
         long now=android.os.SystemClock.elapsedRealtime();
         if(since==0)since=now;
@@ -385,8 +389,8 @@ final class SpaceView extends GLSurfaceView implements GLSurfaceView.Renderer {
         flush(GL_TRIANGLES);
         if(!show)boundaries(current.walls);
         flush(GL_TRIANGLES);
-        walker(current.path);
-        for(Target t:current.objects)if(t.z>-.85f&&current.models.draws(t.id,show))model(t);
+        walker(current.path,correction);
+        for(Target t:current.objects)if((view.overview||t.z>-.85f)&&current.models.draws(t.id,show))model(t);
         lift=0;
         flush(GL_TRIANGLES);
         if(!show)contours(current.mesh);

@@ -7,7 +7,7 @@ import java.util.zip.*;
 /** Private, manual capture for viewing only. Deliberately excludes sensor
  * records and solver state. No map loaded from a file can resume tracking. */
 final class Snapshot {
-    private static final int LEGACY=0x57535201,MAGIC=0x57535202;
+    private static final int LEGACY=0x57535201,V2=0x57535202,MAGIC=0x57535203;
     final DepthMap.State map;
     final Pose actor;
     final float zoom;
@@ -53,14 +53,16 @@ final class Snapshot {
     static Snapshot read(InputStream source)throws IOException{
         try(DataInputStream in=new DataInputStream(new BufferedInputStream(new GZIPInputStream(source)))){
             int version=in.readInt();
-            if(version!=LEGACY&&version!=MAGIC)throw new IOException("Unsupported scene");
+            if(version!=LEGACY&&version!=V2&&version!=MAGIC)throw new IOException("Unsupported scene");
             float zoom=scalar(in,.3f,1.5f);
             Pose actor=new Pose(scalar(in,-10000,10000),scalar(in,-10000,10000),
                     scalar(in,-4,4),scalar(in,-2,2),0,true);
-            int count=size(in,DepthMap.LIMIT);
+            int count=size(in,version==MAGIC?DepthMap.LIMIT:SurfelMap.CHARTS),total=0;
             List<DepthMap.Surface> surfaces=new ArrayList<>();
             for(int layer=0;layer<count;layer++){
                 int w=size(in,113),h=size(in,113),n=size(in,w*h);
+                total+=n;
+                if(total>SurfelMap.LIMIT+RoomMap.LIMIT)throw new IOException("Invalid point budget");
                 float[] z=new float[w*h],vertices=new float[w*h*5];
                 byte[] texture=new byte[256*256*4];
                 boolean[] mask=new boolean[w*h];
@@ -68,7 +70,7 @@ final class Snapshot {
                 for(int j=0;j<n;j++){
                     int i=in.readUnsignedShort();
                     // At most 113*113 samples. Version 2 stores confirmation in bit 15.
-                    if(version==MAGIC&&(i&0x8000)!=0){i&=0x7fff;stable.set(i);}
+                    if(version!=LEGACY&&(i&0x8000)!=0){i&=0x7fff;stable.set(i);}
                     if(i>=z.length||mask[i])throw new IOException("Invalid vertex");
                     mask[i]=true;z[i]=scalar(in,.1f,12);
                     for(int k=0;k<5;k++)vertices[i*5+k]=k<3?scalar(in,-11000,11000):scalar(in,0,1);

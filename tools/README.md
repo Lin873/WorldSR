@@ -26,12 +26,14 @@ cmake --build "$D/linux" --target replay worldvio -j 2
 python3 tests/evaluate.py "$MAV" "$D/trajectory.csv"
 J=app/src/main/java/org/worldsr
 unzip -p "$D/opencv.aar" classes.jar > "$D/cv.jar"
-javac -encoding UTF-8 -cp "$D/cv.jar" -d "$D/classes" "$J"/{Target,Tracker,Supports,Pose,Motion,Viewpoint,ImuBuffer,Navigation,Tracking,Stillness,DepthCamera,DepthScale,DepthPlanes,DepthReferences,SurfelMap,SurfaceRepair,DepthMap,Snapshot,WireMap,Panels,SampleRoom,Structure,LineDetector,Boundaries,NativeVio}.java tests/{RoomTest,GeometryTest,DepthTest,SurfaceTest,SurfelTest,SurfaceQualityTest,LineTest,JniReplay}.java
+javac -encoding UTF-8 -cp "$D/cv.jar" -d "$D/classes" "$J"/{Target,Tracker,Supports,Pose,Motion,Viewpoint,ImuBuffer,Navigation,Tracking,Stillness,DepthCamera,DepthScale,DepthPlanes,DepthReferences,SurfelMap,RoomMap,RoomLoop,RoomPlanes,SurfaceRepair,DepthMap,Snapshot,WireMap,Panels,SampleRoom,Structure,LineDetector,Boundaries,NativeVio}.java tests/{RoomTest,GeometryTest,DepthTest,SurfaceTest,SurfelTest,RoomTurnTest,RoomLoopTest,SurfaceQualityTest,LineTest,JniReplay}.java
 java -ea -cp "$D/classes" org.worldsr.RoomTest
 java -ea -cp "$D/classes" org.worldsr.GeometryTest
 java -ea -cp "$D/classes" org.worldsr.DepthTest
 java -ea -cp "$D/classes" org.worldsr.SurfaceTest
 java -ea -cp "$D/classes" org.worldsr.SurfelTest
+java -ea -cp "$D/classes" org.worldsr.RoomTurnTest
+java -ea -cp "$D/classes" org.worldsr.RoomLoopTest
 java -ea -cp "$D/classes" org.worldsr.SurfaceQualityTest
 java -ea -cp "$D/classes:$D/cv.jar" org.worldsr.LineTest "$D/libopencv_java490.so"
 LD_LIBRARY_PATH="$D:$D/linux" java -ea -Djava.library.path="$D/linux" -cp "$D/classes:$D/cv.jar" org.worldsr.JniReplay "$MAV" "$D/libopencv_java490.so"

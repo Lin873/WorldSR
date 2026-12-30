@@ -28,7 +28,7 @@ public class JniReplay {
         Tracking tracking=new Tracking();
         DepthMap dense=new DepthMap();
         long mapNs=0;
-        int peakStable=0,peakSurfels=0;
+        int peakStable=0,peakSurfels=0,peakKeys=0,peakRoom=0;
         int attempts=0,scaled=0,peakPatches=0,peakFaces=0,planes=0,reused=0;
         Stillness frameCheck=new Stillness();
         WireMap wire=new WireMap();
@@ -90,10 +90,13 @@ public class JniReplay {
                             if(dense.alignedPoints>0)reused++;
                             attempts++;
                             if(state.scale!=null&&state.scale.hits>0){
-                                assert state.points==dense.surfels.size();
-                                assert state.points<=SurfelMap.LIMIT&&state.patches.size()<=SurfelMap.CHARTS;
+                                assert state.localPoints==dense.surfels.size();
+                                assert state.localPoints<=SurfelMap.LIMIT&&state.localCount<=SurfelMap.CHARTS;
                                 peakStable=Math.max(peakStable,dense.surfels.stable);
-                                peakSurfels=Math.max(peakSurfels,state.points);
+                                assert state.points==state.localPoints+dense.room.visible&&state.patches.size()<=DepthMap.LIMIT;
+                                peakSurfels=Math.max(peakSurfels,state.localPoints);
+                                peakKeys=Math.max(peakKeys,dense.room.size());
+                                peakRoom=Math.max(peakRoom,dense.room.points);
                                 scaled++;peakFaces=Math.max(peakFaces,state.faces);
                                 peakPatches=Math.max(peakPatches,state.patches.size());
                             }
@@ -130,6 +133,7 @@ public class JniReplay {
             System.out.println("Depth calibrated="+scaled+"/"+attempts+" peak patches="+peakPatches+" triangles="+peakFaces);
             System.out.println("Frames with plane correction="+planes+" reference matches="+reused);
             System.out.println("Peak surfels="+peakSurfels+" confirmed="+peakStable+" mean map ms="+mapNs/1e6/attempts);
+            System.out.println("Room keys peak="+peakKeys+" retained points peak="+peakRoom);
             assert planes>0&&reused>0&&peakStable>1000;
             assert scaled>10&&peakPatches>1&&peakFaces>2000;
         }

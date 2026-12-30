@@ -3,11 +3,19 @@ package org.worldsr;
 /** A chase camera orbiting a point on the ground. Shared by GL and Canvas. */
 final class Viewpoint {
     static final float PIVOT=.735f, DISTANCE=4.65f;
+    final float pivot,distance;
+    final boolean overview;
     final Pose camera,actor;
     final float zoom,cos,sin,stridePhase;
     Viewpoint(Pose camera,Pose actor,float zoom,float phase){
+        this(camera,actor,zoom,phase,false);
+    }
+    Viewpoint(Pose camera,Pose actor,float zoom,float phase,boolean overview){
+        this.overview=overview;
+        pivot=overview?.54f:PIVOT;distance=overview?7.4f:DISTANCE;
         this.camera=camera;this.actor=actor;this.zoom=zoom;stridePhase=phase;
-        float angle=Math.max(.38f,Math.min(1.22f,.675f+.64f*camera.pitch));
+        float angle=overview?Math.max(1.05f,Math.min(1.565f,1.51f+.46f*camera.pitch)):
+                Math.max(.38f,Math.min(1.22f,.675f+.64f*camera.pitch));
         cos=(float)Math.cos(angle);sin=(float)Math.sin(angle);
     }
     Viewpoint orbit(float yaw,float pitch,float scale){
@@ -20,9 +28,14 @@ final class Viewpoint {
         eye=eye.at(camera.x+(camera.sin-eye.sin)*focus,camera.z+(camera.cos-eye.cos)*focus);
         return new Viewpoint(eye,actor,zoom*scale,stridePhase);
     }
-    float depth(float y,float z){return DISTANCE+cos*z-sin*y;}
+    // Keep the room upright as the phone turns. Only a drag changes heading.
+    Viewpoint overhead(float yaw,float pitch,float scale){
+        Pose eye=new Pose(actor.x,actor.z,yaw,pitch,0,actor.oriented);
+        return new Viewpoint(eye,actor,.51f*scale,stridePhase,true);
+    }
+    float depth(float y,float z){return distance+cos*z-sin*y;}
     float up(float y,float z){return y*cos+z*sin;}
-    float screenY(float y,float z){return PIVOT-zoom*up(y,z)/depth(y,z);}
+    float screenY(float y,float z){return pivot-zoom*up(y,z)/depth(y,z);}
 
     /** UI thread only. The avatar moves first and the camera follows with a short delay. */
     static final class Follow {

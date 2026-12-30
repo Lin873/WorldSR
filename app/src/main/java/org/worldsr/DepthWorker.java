@@ -80,11 +80,19 @@ final class DepthWorker {
                             "  ·  新增 "+pool.added+"\n深度冲突 "+pool.conflicts+"  ·  确认变化 "+pool.confirmed;
                 }
                 if(pool.integrations()>0){
-                    details+="\n\n本图累计融合 "+pool.integrations()+" 次"+
+                    details+="\n\n近景累计融合 "+pool.integrations()+" 次"+
                             "\n表面点 "+pool.size()+" / "+SurfelMap.LIMIT+
-                            "  ·  纹理 "+state.patches.size()+" / "+SurfelMap.CHARTS+
-                            "\n累计移除的点  ·  过期 "+pool.expiredPoints+"  ·  容量淘汰 "+pool.capacityPoints+
-                            "\n小块清理 "+pool.fragmentPoints+"  ·  重投影替换 "+pool.replacedPoints;
+                            "  ·  纹理 "+state.localCount+" / "+SurfelMap.CHARTS+
+                            "\n近景移除的点  ·  过期 "+pool.expiredPoints+"  ·  容量淘汰 "+pool.capacityPoints+
+                            "\n交给房间层 "+pool.archivedPoints+" 点  ·  小块清理 "+pool.fragmentPoints+"  ·  重投影替换 "+pool.replacedPoints;
+                }
+                RoomMap room=map.room;
+                if(room.size()>0){
+                    details+="\n\n房间记忆  ·  "+room.size()+" / "+RoomMap.KEYS+" 个关键视角"+
+                            "\n保存 "+room.points+" 点  ·  当前补回 "+room.visible+" 点"+
+                            "\n平面片 "+room.planes()+"  ·  更新 "+room.refreshes+"  ·  淘汰 "+room.evictions+
+                            "\n回环 "+room.loop.closures+" 次  ·  上次 "+room.loop.inliers+" 个匹配点"+
+                            "  ·  平移 "+Math.round(room.loop.shift*100)+" cm";
                 }
                 listener.result(camera,state,state.status()+"  ·  "+rate,details);
             }catch(Exception|LinkageError|OutOfMemoryError e){

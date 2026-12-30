@@ -4,10 +4,10 @@ import java.util.*;
 import java.nio.FloatBuffer;
 import org.worldsr.WireMap.V;
 
-/** Scale and deproject one exposure. Only the surfel pool owns live geometry.
+/** Scale and deproject one exposure. Separate live detail and room coverage.
  * Immutable UV patches are read by GL and manual snapshot export. */
 final class DepthMap {
-    static final int N=256,LIMIT=SurfelMap.CHARTS;
+    static final int N=256,LIMIT=SurfelMap.CHARTS+RoomMap.KEYS;
     static final class Surface {
         final DepthCamera camera;
         final int cols,rows;
@@ -78,12 +78,20 @@ final class DepthMap {
         static final State EMPTY=new State(Collections.emptyList(),null,0);
         final List<Surface> patches;
         final DepthScale scale;
-        final int anchors,points,faces;
+        final int anchors,points,faces,localCount,localPoints;
+        final RoomLoop.Transform correction;
         State(List<Surface> surfaces,DepthScale fit,int anchors){
-            patches=surfaces;scale=fit;this.anchors=anchors;
-            int p=0,t=0;
-            for(Surface s:patches){p+=s.points.length;t+=s.triangles.length/3;}
-            points=p;faces=t;
+            this(surfaces,fit,anchors,surfaces.size(),RoomLoop.Transform.ID);
+        }
+        State(List<Surface> surfaces,DepthScale fit,int anchors,int local,RoomLoop.Transform correction){
+            patches=surfaces;scale=fit;this.anchors=anchors;this.correction=correction;localCount=local;
+            int p=0,t=0,detail=0;
+            for(int i=0;i<patches.size();i++){
+                Surface s=patches.get(i);
+                p+=s.points.length;t+=s.triangles.length/3;
+                if(i<local)detail+=s.points.length;
+            }
+            points=p;faces=t;localPoints=detail;
         }
         int renderStyle(int selected){
             // A relative prediction may be rescaled on every frame. Do not
@@ -92,7 +100,7 @@ final class DepthMap {
         }
         String status(){
             if(scale==null)return patches.isEmpty()?"等待深度":"标定不足 · 保留地图";
-            return scale.hits==0?"相对点云 · 等待距离校准":"表面地图 · "+points+" 点";
+            return scale.hits==0?"相对点云 · 等待距离校准":"房间地图 · "+points+" 点";
         }
     }
     private final int[] colors=new int[113*113];
@@ -102,6 +110,25 @@ final class DepthMap {
     final SurfelMap surfels=new SurfelMap();
     private List<Surface> display=Collections.emptyList();
     private DepthCamera previous;
+    final RoomMap room=new RoomMap();
+    private int localCount;
+    private State held(int n){
+        return new State(display,null,n,localCount,room.loop.correction);
+    }
+    // Inputs here have already passed the metric and moving-object gates.
+    State integrate(DepthCamera view,float[] z,float[] rays,byte[] color,int w,int h,DepthScale scale){
+        RoomLoop.Transform t=room.align(view,z,rays,color,w,h);
+        if(room.loop.delta!=RoomLoop.Transform.ID)surfels.rebase(room.loop.delta);
+        DepthCamera mapped=view.mapped(t);
+        if(t!=RoomLoop.Transform.ID)for(int i=0;i<rays.length;i+=5){
+            float x=rays[i],b=rays[i+2];
+            rays[i]=t.c*x+t.s*b;rays[i+2]=t.c*b-t.s*x;
+        }
+        List<Surface> local=surfels.integrate(mapped,z,rays,color,w,h,references.supported,room);
+        localCount=local.size();
+        display=room.merge(local,mapped);
+        return new State(display,scale,view.landmarks.length,localCount,t);
+    }
     static int columns(float span){return Math.round(112*span)+1;}
     private static int index(float u,float v){
         return Math.min(N-1,(int)(v*N))*N+Math.min(N-1,(int)(u*N));
@@ -197,12 +224,12 @@ final class DepthMap {
         if(previous!=null&&(previous.generation!=view.generation||previous.cm!=view.cm||
                 previous.width!=view.width||previous.height!=view.height||previous.angle!=view.angle||
                 !Arrays.equals(previous.lens.k,view.lens.k))){
-            display=Collections.emptyList();references.clear();surfels.clear();
+            display=Collections.emptyList();references.clear();surfels.clear();room.clear();localCount=0;
         }
         previous=view;
         DepthScale scale=calibrate(view,prediction,boxes);
         if(scale==null&&display.isEmpty())scale=DepthScale.relative(prediction);
-        if(scale==null)return new State(display,null,view.landmarks.length);
+        if(scale==null)return held(view.landmarks.length);
         int w=columns(view.spanU),h=columns(view.spanV);
         float[] z=new float[w*h],vertices=new float[z.length*5];
         boolean[] valid=new boolean[z.length];
@@ -227,15 +254,14 @@ final class DepthMap {
             vertices[o+2]=(float)(f.z+sx*r.z+sy*b.z);
             vertices[o+3]=u;vertices[o+4]=v;
         }
-        if(count<z.length/12)return new State(display,null,view.landmarks.length);
+        if(count<z.length/12)return held(view.landmarks.length);
 
         if(metric){
             refine(view,prediction,boxes,scale,z,w,h);
             SurfaceRepair.smooth(z,w,color,colors,filtered);
             planePoints=DepthPlanes.correct(view,z,vertices,w,h);
             alignedPoints=references.apply(view,scale,z,vertices,color,w,h);
-            display=surfels.integrate(view,z,vertices,color,w,h,references.supported);
-            return new State(display,scale,view.landmarks.length);
+            return integrate(view,z,vertices,color,w,h,scale);
         }
         // A scale-free preview never enters world memory.
         V eye=view.lens.eye;
